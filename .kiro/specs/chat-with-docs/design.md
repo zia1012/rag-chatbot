@@ -136,11 +136,15 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 ## Error handling
 
+Routes throw `AppError(status, message)`, and the message is written for the user. `errorHandler` sends it as `{ error: message }`. Any other error becomes a generic 500.
+
 | Case | Response |
 |---|---|
-| Unsupported type / too large | 400 / 413 with a clear message |
-| No extractable text | 422 "no extractable text" |
-| Gemini 429 | 503 "AI is rate limited, try again shortly" |
+| Unsupported extension, or the MIME type or content disagrees with it | 415 |
+| File over 10 MB, or more than 1000 chunks | 413 |
+| No extractable text, or the file cannot be read | 422 |
+| Name already used (until Task 4 adds replacement) | 409 |
+| Gemini 429 after retries, or AI not configured | 503 "AI is rate limited. Try again shortly." |
 | Not owner | 404 |
 | Unexpected | 500 generic message, no document content in logs |
 
@@ -159,4 +163,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 - Signup says whether an email is already registered (409), because requirement 1.2 asks for a clear error. Login returns the same 401 for an unknown email and a wrong password. Signup still reveals registered emails, so the rate limit matters.
 - Rate limit: 20 signup or login attempts per IP per 15 minutes. `/auth/me` is not limited, because it needs a valid token.
 - Logout, session expiry and the no-token redirect do a full page load. Next.js keeps the React state of pages you leave, so a client-side redirect would bring back old form state.
+- DOCX, TXT and MD files have no pages, so their citations show the document name only.
+- Document names are matched exactly, including case. "Report.pdf" and "report.pdf" are two documents.
+- Scanned PDFs are rejected with "no extractable text". Text is read per page with no OCR.
 - No saved chat history, no OCR, no sharing, no streaming.

@@ -26,18 +26,18 @@ Commit and push after each task (or more often) so the history shows how the pro
   - Demo: sign up on the deployed site, land on an empty `/app`, log out and back in
 
 - [ ] 3. Upload, parse, chunk, embed, and list documents
-  - [ ] 3.1 `lib/parse.ts`: PDF per page (unpdf), DOCX (mammoth), TXT/MD; throw "no extractable text" when empty
+  - [x] 3.1 `lib/parse.ts`: PDF per page (unpdf), DOCX (mammoth), TXT/MD; throw "no extractable text" when empty
     - _Requirements: 2.1, 2.2, 2.3_
-  - [ ] 3.2 `lib/chunk.ts`: ~1000 chars, 200 overlap, paragraph breaks, keeps page numbers
+  - [x] 3.2 `lib/chunk.ts`: ~1000 chars, 200 overlap, paragraph breaks, keeps page numbers
     - _Requirements: 2.4_
-  - [ ] 3.3 `lib/gemini.ts`: `embed(texts, taskType)` with 768 dimensions, batches of up to 100, retry with backoff on 429; replaceable in tests
+  - [x] 3.3 `lib/gemini.ts`: `embed(texts, taskType)` with 768 dimensions, batches of up to 100, retry with backoff on 429; replaceable in tests
     - _Requirements: 8.2_
-  - [ ] 3.4 `POST /documents` (multer memory, 10 MB, extension + MIME check, max 1000 chunks per document) and `GET /documents`, all scoped to user
+  - [x] 3.4 `POST /documents` (multer memory, 10 MB, extension + MIME check, max 1000 chunks per document) and `GET /documents`, all scoped to user
     - _Requirements: 2.1, 2.5, 2.6, 2.7, 3.1_
-  - [ ] 3.5 Tests: chunker unit tests, parser tests with small fixtures (PDF, DOCX, TXT), upload test with fake Gemini checking `user_id` on chunks, unsupported type rejected
-  - [ ] 3.6 Web: sidebar with upload button, document list (name, version, date), progress and error states
+  - [x] 3.5 Tests: chunker unit tests, parser tests with small fixtures (PDF, DOCX, TXT), upload test with fake Gemini checking `user_id` on chunks, unsupported type rejected
+  - [x] 3.6 Web: sidebar with upload button, document list (name, version, date), progress and error states
     - _Requirements: 2.6, 8.3_
-  - Demo: upload a PDF and a DOCX, and both appear in the list
+  - Demo: upload a PDF and a DOCX, and both appear in the list (live check needs GEMINI_API_KEY)
 
 - [ ] 4. Replace on re-upload, delete, and isolation
   - [ ] 4.1 Replace transaction on same-name upload, bump version, return `replaced: true`
