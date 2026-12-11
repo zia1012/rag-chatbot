@@ -13,6 +13,7 @@ export default defineConfig({
       DATABASE_URL: testDatabaseUrl,
       WEB_ORIGIN: 'http://localhost:3000',
       JWT_SECRET: 'test-only-secret-that-is-long-enough-1234567890',
+      GEMINI_API_KEY: 'test-key-never-sent-to-google',
     },
     // Test files share one database, so run them one after another.
     fileParallelism: false,

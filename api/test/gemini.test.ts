@@ -1,0 +1,78 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { embed, withRetry } from '../src/lib/gemini.js';
+
+// The Gemini SDK is replaced, so no test sends a request to Google.
+const { embedContent } = vi.hoisted(() => ({ embedContent: vi.fn() }));
+
+vi.mock('@google/genai', () => ({
+  GoogleGenAI: class {
+    models = { embedContent };
+  },
+}));
+
+const rateLimited = () => Object.assign(new Error('Too many requests'), { status: 429 });
+
+describe('embed', () => {
+  beforeEach(() => {
+    embedContent.mockReset();
+    embedContent.mockImplementation(async ({ contents }: { contents: string[] }) => ({
+      embeddings: contents.map(() => ({ values: new Array(768).fill(2) })),
+    }));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sends at most 100 texts per request and returns unit-length vectors in order', async () => {
+    const texts = Array.from({ length: 250 }, (_, i) => `chunk ${i}`);
+
+    const vectors = await embed(texts, 'RETRIEVAL_DOCUMENT');
+
+    expect(embedContent.mock.calls.map(([params]) => params.contents.length)).toEqual([100, 100, 50]);
+    expect(embedContent.mock.calls[0][0].config).toEqual({
+      taskType: 'RETRIEVAL_DOCUMENT',
+      outputDimensionality: 768,
+    });
+    expect(vectors).toHaveLength(250);
+    for (const vector of vectors) {
+      expect(vector).toHaveLength(768);
+      expect(Math.hypot(...vector)).toBeCloseTo(1);
+    }
+  });
+
+  it('gives up after the last attempt and reports the rate limit to the user', async () => {
+    vi.useFakeTimers();
+    embedContent.mockRejectedValue(rateLimited());
+
+    const pending = embed(['hello'], 'RETRIEVAL_QUERY');
+    const assertion = expect(pending).rejects.toMatchObject({
+      status: 503,
+      message: 'AI is rate limited. Try again shortly.',
+    });
+    await vi.runAllTimersAsync();
+
+    await assertion;
+    expect(embedContent).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('withRetry', () => {
+  it('retries rate-limited calls until one succeeds', async () => {
+    const call = vi
+      .fn()
+      .mockRejectedValueOnce(rateLimited())
+      .mockRejectedValueOnce(rateLimited())
+      .mockResolvedValue('ok');
+
+    await expect(withRetry(call, { attempts: 4, baseDelayMs: 1 })).resolves.toBe('ok');
+    expect(call).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry errors that are not rate limits', async () => {
+    const call = vi.fn().mockRejectedValue(new Error('boom'));
+
+    await expect(withRetry(call, { attempts: 4, baseDelayMs: 1 })).rejects.toThrow('boom');
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+});

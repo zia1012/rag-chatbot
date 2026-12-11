@@ -1,0 +1,83 @@
+import { GoogleGenAI } from '@google/genai';
+import { AppError } from './errors.js';
+
+const EMBEDDING_MODEL = 'gemini-embedding-001';
+const EMBEDDING_DIMENSIONS = 768;
+// Texts per request. Longer lists are split into several requests.
+const BATCH_SIZE = 100;
+const MAX_ATTEMPTS = 4;
+const BASE_DELAY_MS = 1000;
+
+export type EmbedTask = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY';
+
+let client: GoogleGenAI | undefined;
+
+// Every Gemini call goes through this module, so tests can replace it.
+function gemini(): GoogleGenAI {
+  if (!client) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) throw new AppError(503, 'The AI service is not configured on this server.');
+    client = new GoogleGenAI({ apiKey });
+  }
+  return client;
+}
+
+// Returns one vector per text, in the same order. gemini-embedding-001 does not normalize vectors shorter
+// than 3072 dimensions, so they are normalized here.
+export async function embed(texts: string[], task: EmbedTask): Promise<number[][]> {
+  const vectors: number[][] = [];
+  for (let start = 0; start < texts.length; start += BATCH_SIZE) {
+    const batch = texts.slice(start, start + BATCH_SIZE);
+    const response = await callWithRetry(() =>
+      gemini().models.embedContent({
+        model: EMBEDDING_MODEL,
+        contents: batch,
+        config: { taskType: task, outputDimensionality: EMBEDDING_DIMENSIONS },
+      }),
+    );
+    for (const item of response.embeddings ?? []) {
+      vectors.push(normalize(item.values ?? []));
+    }
+  }
+  if (vectors.length !== texts.length) {
+    throw new Error(`Expected ${texts.length} embeddings, got ${vectors.length}`);
+  }
+  return vectors;
+}
+
+function normalize(values: number[]): number[] {
+  if (values.length !== EMBEDDING_DIMENSIONS) {
+    throw new Error(`Expected ${EMBEDDING_DIMENSIONS} dimensions, got ${values.length}`);
+  }
+  const length = Math.hypot(...values);
+  return values.map((value) => value / length);
+}
+
+async function callWithRetry<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await withRetry(call, { attempts: MAX_ATTEMPTS, baseDelayMs: BASE_DELAY_MS });
+  } catch (err) {
+    if (isRateLimit(err)) throw new AppError(503, 'AI is rate limited. Try again shortly.');
+    throw err;
+  }
+}
+
+// Retries a call that fails with HTTP 429, waiting twice as long after each failure.
+export async function withRetry<T>(
+  call: () => Promise<T>,
+  options: { attempts: number; baseDelayMs: number },
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call();
+    } catch (err) {
+      if (!isRateLimit(err) || attempt >= options.attempts) throw err;
+      const delayMs = options.baseDelayMs * 2 ** (attempt - 1) + Math.random() * 250;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
+function isRateLimit(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { status?: unknown }).status === 429;
+}
