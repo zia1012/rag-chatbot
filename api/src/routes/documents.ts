@@ -10,8 +10,8 @@ import { detectFileType, parseDocument, type FileType } from '../lib/parse.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
-// Caps how much of the free embedding quota one upload can use.
-const MAX_CHUNKS = 1000;
+// The free embedding limit is 100 texts a minute. A file of this many chunks is one request and fits in one minute's allowance.
+const MAX_CHUNKS = 100;
 
 // Files stay in memory. Nothing is written to disk, and only the chunks, vectors and summary are saved.
 const upload = multer({
@@ -68,7 +68,7 @@ documentsRouter.post('/', receiveFile, async (req, res) => {
   if (chunks.length > MAX_CHUNKS) {
     throw new AppError(
       413,
-      `This file splits into ${chunks.length} chunks. The limit is ${MAX_CHUNKS}. Split it into smaller files.`,
+      `This file splits into ${chunks.length} chunks. The limit is ${MAX_CHUNKS} per file, because the free AI plan allows ${MAX_CHUNKS} chunks a minute. Split it into smaller files.`,
     );
   }
 

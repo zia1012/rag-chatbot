@@ -153,7 +153,8 @@ export function failureKind(err: unknown): Failure {
   if (status === 429) return /per ?day/i.test(errorMessage(err)) ? 'daily_quota' : 'rate_limit';
   if (status === 503) return 'busy';
   const name = (err as { name?: unknown } | null)?.name;
-  if (name === 'AbortError' || name === 'TimeoutError') return 'timeout';
+  // 504 is Google's own deadline. The SDK's AbortError is the client's timeout. Both mean the model was too slow.
+  if (status === 504 || name === 'AbortError' || name === 'TimeoutError') return 'timeout';
   return 'other';
 }
 

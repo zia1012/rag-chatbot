@@ -32,7 +32,7 @@ Commit and push after each task (or more often) so the history shows how the pro
     - _Requirements: 2.4_
   - [x] 3.3 `lib/gemini.ts`: `embed(texts, taskType)` with 768 dimensions, batches of up to 100, retry with backoff on 429; replaceable in tests
     - _Requirements: 8.2_
-  - [x] 3.4 `POST /documents` (multer memory, 10 MB, extension + MIME check, max 1000 chunks per document) and `GET /documents`, all scoped to user
+  - [x] 3.4 `POST /documents` (multer memory, 10 MB, extension + MIME check, max 100 chunks per document, changed from 1000 in Task 7.1) and `GET /documents`, all scoped to user
     - _Requirements: 2.1, 2.5, 2.6, 2.7, 3.1_
   - [x] 3.5 Tests: chunker unit tests, parser tests with small fixtures (PDF, DOCX, TXT), upload test with fake Gemini checking `user_id` on chunks, unsupported type rejected
   - [x] 3.6 Web: sidebar with upload button, document list (name, version, date), progress and error states
@@ -74,9 +74,9 @@ Commit and push after each task (or more often) so the history shows how the pro
   - Demo: upload an unfamiliar PDF, read the summary, click a question, get a cited answer (UI checked with a stored summary; the upload and the live answer need GEMINI_API_KEY)
 
 - [ ] 7. Production hardening
-  - [ ] 7.1 Clear errors for oversized/unsupported files, too many chunks, and Gemini 429
+  - [x] 7.1 Clear errors for oversized/unsupported files, too many chunks, and Gemini 429
     - _Requirements: 2.7, 8.2, 8.3_
-    - Messages for unsupported files, files over 10 MB, scanned files and more than 1000 chunks are in place and tested. Open: the free embedding limit is 100 texts a minute, so a file above about 100 chunks fails with "AI is rate limited", and retrying does not help. Needs a decision on the chunk cap or pacing.
+    - Messages for unsupported files, files over 10 MB, scanned files and files over 100 chunks are in place and tested. The chunk cap is 100, not 1000, because the free embedding limit is 100 texts a minute. Requirement 2.7 changed to match.
   - [x] 7.2 Web: "waking up the server" message on slow first requests
     - _Requirements: 8.1_
   - [x] 7.3 Check no document content is logged; strong `JWT_SECRET` from env; API refuses to start if required env vars are missing

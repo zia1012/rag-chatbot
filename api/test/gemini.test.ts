@@ -155,6 +155,18 @@ describe('generateAnswer', () => {
     expect(modelsCalled()).toEqual([PRIMARY, FALLBACK]);
   });
 
+  it('treats a Google deadline (HTTP 504) like a timeout: the fallback is tried, then the user is told it took too long', async () => {
+    generateContent.mockRejectedValue(
+      googleError(504, 'DEADLINE_EXCEEDED', 'Deadline expired before operation could complete.'),
+    );
+
+    await expect(generateAnswer('rules', 'prompt')).rejects.toMatchObject({
+      status: 503,
+      message: 'The AI service took too long to reply. Try again shortly.',
+    });
+    expect(modelsCalled()).toEqual([PRIMARY, FALLBACK]);
+  });
+
   it('tells the user the AI took too long when both models time out', async () => {
     generateContent.mockRejectedValue(timedOut());
 

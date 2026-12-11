@@ -123,17 +123,31 @@ describe('POST /documents', () => {
     expect(res.body.error).toMatch(/no extractable text/);
   });
 
-  it('rejects a document that needs more than 1000 chunks, before any embedding call', async () => {
-    const { token } = await createUser('ada@example.com');
-    const text = Array.from({ length: 1100 }, (_, i) => `Section ${i}. ${'lorem ipsum dolor sit amet '.repeat(35)}`).join(
-      '\n\n',
-    );
+  // Each paragraph is about 560 characters. Two never fit in one 1000-character chunk, so each paragraph
+  // makes its own chunk, and the chunk count equals the paragraph count.
+  const paragraphs = (count: number) =>
+    Array.from({ length: count }, (_, i) => `Paragraph ${i}: ${'word '.repeat(110)}`).join('\n\n');
 
-    const res = await upload(token, 'long.txt', 'text/plain', Buffer.from(text));
+  it('rejects a document of more than 100 chunks, before any embedding call', async () => {
+    const { token } = await createUser('ada@example.com');
+
+    const res = await upload(token, 'long.txt', 'text/plain', Buffer.from(paragraphs(101)));
 
     expect(res.status).toBe(413);
-    expect(res.body.error).toMatch(/The limit is 1000/);
+    expect(res.body.error).toMatch(/splits into 101 chunks\. The limit is 100 per file/);
     expect(embed).not.toHaveBeenCalled();
+  });
+
+  it('accepts a document of exactly 100 chunks and embeds them in one request', async () => {
+    const { token } = await createUser('ada@example.com');
+
+    const res = await upload(token, 'limit.txt', 'text/plain', Buffer.from(paragraphs(100)));
+
+    expect(res.status).toBe(201);
+    expect(embed).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(embed).mock.calls[0][0]).toHaveLength(100);
+    const { rows } = await pool.query<{ count: number }>('SELECT count(*)::int AS count FROM chunks');
+    expect(rows[0].count).toBe(100);
   });
 
   it('requires a login', async () => {

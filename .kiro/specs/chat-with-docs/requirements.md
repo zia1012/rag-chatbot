@@ -36,7 +36,7 @@ A multi-user RAG app. Each user signs up, uploads private documents (PDF, DOCX, 
 4. The system SHALL split text into chunks of about 1000 characters with 200 characters of overlap, breaking at paragraph boundaries where possible.
 5. The system SHALL NOT store the original file. Only chunks, embeddings and metadata are stored.
 6. WHEN an upload succeeds THEN the document SHALL appear in the user's document list with name, version and date.
-7. WHEN a document produces more than 1000 chunks THEN the system SHALL reject it with a clear error, to protect the free-tier quota.
+7. WHEN a document produces more than 100 chunks THEN the system SHALL reject it with a clear error. The free embedding limit is 100 texts a minute, so a larger document cannot finish on the free tier.
 
 ### Requirement 3: Privacy and isolation
 
