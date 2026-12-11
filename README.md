@@ -102,6 +102,51 @@ The original file is never stored.
 
 The chat route allows 30 questions per IP address every 10 minutes.
 
+## Limits
+
+The first two tables show the limits the app enforces. The third table shows the free quotas it depends on. Everyone who uses the project shares those quotas.
+
+**Documents**
+
+| Limit | Value | Notes |
+|---|---|---|
+| File size | 10 MB | Larger files are refused. |
+| Chunks per file | 100 | Each chunk is about 1,000 characters. Larger files are refused. |
+| Text per file, TXT, MD and DOCX | About 50,000 to 80,000 characters | Depends on paragraph length. |
+| Pages per PDF | About 25 typical pages | Each page is split on its own. A page of about 3,000 characters makes four chunks. A page with little text still makes one. |
+| Text read for the summary | First 15,000 characters | The summary and the suggested questions cover only the start. |
+| Documents per user | No cap | In practice, the storage and the daily embedding quota limit the count. |
+
+**Questions**
+
+| Limit | Value | Notes |
+|---|---|---|
+| Questions per IP address | 30 every 10 minutes | Failed requests count too. |
+| Length of a question | 1,000 characters | |
+| Passages sent to the model | 6 per question | The best matches from the search. |
+| Earlier messages sent with a question | The last 6 | Each up to 4,000 characters. |
+
+**Free quotas for the project**
+
+| Quota | Limit | What uses it |
+|---|---|---|
+| Embedding texts per day | 1,000 | Each chunk, and each question. A question embeds once even when nothing matches. |
+| Embedding texts per minute | 100 | The same, per minute. |
+| Embedding tokens per minute | 30,000 | Chunk text. A table-heavy file may go over this. Not tested yet. |
+| Answer requests per day | 500 per model | Each answer that reaches the model, and each upload summary. About 1,000 with the fallback model. |
+| Answer requests per minute | 15 per model | The same, per minute. About 30 with the fallback model. |
+| Storage | 1 GB of Postgres storage | Neon free plan. Writes are blocked when it is full. |
+
+What this means in practice:
+
+- If nobody asks questions, the project takes about 10 full-size documents a day (100 chunks each).
+- If nobody uploads, it answers about 1,000 questions a day. Each full upload uses 100 of the day's 1,000 embedding texts, so ten uploads leave no room for questions.
+- The answer models allow about 30 answers a minute together. That is the tightest per-minute limit.
+- Storage holds roughly 800 to 1,000 full-size documents. A chunk takes about 10 to 13 KB including its index. This is an estimate from a small local database.
+- Daily quotas reset at midnight Pacific time. When a quota runs out, uploads and questions fail with a clear message until it resets.
+
+Billing on the Google project raises these quotas. The app is built for the free tier.
+
 ## Decisions and trade-offs
 
 - **The original file is not stored.** Only chunks and vectors are kept, so deleting a document is a single statement. The cost: nobody can download the original again.
@@ -129,12 +174,7 @@ The chat route allows 30 questions per IP address every 10 minutes.
 ## Risks
 
 - **Data use on the free tier.** Google may use what you upload and ask on the free tier to improve its products. Do not upload confidential documents to a free deployment.
-- **Shared free quotas.** Everyone who uses the app shares the project's limits.
-  - Embeddings: 100 texts a minute, 30,000 tokens a minute, and 1,000 requests a day. Each question embeds one text.
-  - Each answer model: 15 requests a minute and 500 a day.
-  - Daily limits reset at midnight Pacific time.
-
-  When a limit runs out, uploads and questions fail with a clear message until it resets.
+- **Shared free quotas.** Everyone who uses the app shares the project's free quotas, listed under [Limits](#limits). When a quota runs out, uploads and questions fail with a clear message until it resets.
 - **Cold starts.** The free API host sleeps when idle. The first load can take up to a minute, and the app shows a waking message.
 - **Unverified cutoff.** The 0.5 similarity cutoff has not been tested on real documents. A paraphrase with no shared words can be refused, and an unrelated question can reach the model.
 - **Prompt injection.** A document can contain instructions aimed at the model. Passages are marked as data, and the rules tell the model to ignore instructions inside them. That lowers the risk but does not remove it.
