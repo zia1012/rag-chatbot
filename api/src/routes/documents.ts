@@ -1,5 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
+import { z } from 'zod';
 import { pool } from '../db.js';
 import { chunkPages, type Chunk } from '../lib/chunk.js';
 import { AppError } from '../lib/errors.js';
@@ -25,6 +26,11 @@ interface DocumentRow {
   summary: string | null;
   suggested_questions: string[] | null;
   created_at: Date;
+}
+
+interface SavedDocument {
+  document: DocumentRow;
+  previousVersion: number | null;
 }
 
 export const documentsRouter = Router();
@@ -56,12 +62,28 @@ documentsRouter.post('/', receiveFile, async (req, res) => {
     );
   }
 
+  // Embedding happens before the database is touched, so a failure here leaves the old version alone.
   const vectors = await embed(
     chunks.map((chunk) => chunk.content),
     'RETRIEVAL_DOCUMENT',
   );
-  const row = await saveDocument(req.userId as string, name, fileType, chunks, vectors);
-  res.status(201).json(toDocumentJson(row));
+  const { document, previousVersion } = await saveDocument(req.userId as string, name, fileType, chunks, vectors);
+  res.status(201).json({
+    ...toDocumentJson(document),
+    replaced: previousVersion !== null,
+    previousVersion,
+  });
+});
+
+documentsRouter.delete('/:id', async (req, res) => {
+  // An id that is not a UUID cannot match any document, so it gets the same 404 as an unknown one.
+  const id = z.uuid().safeParse(req.params.id);
+  if (!id.success) throw new AppError(404, 'Document not found.');
+
+  // The chunks are removed by ON DELETE CASCADE, so no other table needs cleaning up.
+  const result = await pool.query('DELETE FROM documents WHERE id = $1 AND user_id = $2', [id.data, req.userId]);
+  if (result.rowCount === 0) throw new AppError(404, 'Document not found.');
+  res.status(204).end();
 });
 
 // Reads the one "file" field. It runs after requireAuth, so anonymous requests are never parsed.
@@ -88,24 +110,36 @@ function documentName(originalName: string): string {
   return name;
 }
 
-// One transaction: the document row and all its chunks are saved together, or not at all.
+// One transaction. The previous version (same user and name) is deleted, its chunks go with it through
+// ON DELETE CASCADE, and the new version is inserted. Other requests see the old version until the commit,
+// then the new one. They never see neither version or both.
 async function saveDocument(
   userId: string,
   name: string,
   fileType: FileType,
   chunks: Chunk[],
   vectors: number[][],
-): Promise<DocumentRow> {
+): Promise<SavedDocument> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Uploads of the same name by the same user queue up here, so they never collide on the unique name.
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`${userId}:${name}`]);
+
+    const previous = await client.query<{ version: number }>(
+      'DELETE FROM documents WHERE user_id = $1 AND name = $2 RETURNING version',
+      [userId, name],
+    );
+    const previousVersion = previous.rows[0]?.version ?? null;
+
     const { rows } = await client.query<DocumentRow>(
       `INSERT INTO documents (user_id, name, file_type, version)
-       VALUES ($1, $2, $3, 1)
+       VALUES ($1, $2, $3, $4)
        RETURNING id, name, file_type, version, summary, suggested_questions, created_at`,
-      [userId, name, fileType],
+      [userId, name, fileType, (previousVersion ?? 0) + 1],
     );
     const document = rows[0];
+
     await client.query(
       `INSERT INTO chunks (document_id, user_id, page, chunk_index, content, embedding)
        SELECT $1::uuid, $2::uuid, t.page, t.chunk_index, t.content, t.embedding::vector
@@ -121,12 +155,9 @@ async function saveDocument(
       ],
     );
     await client.query('COMMIT');
-    return document;
+    return { document, previousVersion };
   } catch (err) {
     await client.query('ROLLBACK');
-    if ((err as { code?: string }).code === '23505') {
-      throw new AppError(409, `You already have a document named "${name}".`);
-    }
     throw err;
   } finally {
     client.release();

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../src/app.js';
 import { pool, runSchema } from '../src/db.js';
+import { signToken } from '../src/lib/auth.js';
 import { embed } from '../src/lib/gemini.js';
 
 // The Gemini embedding call is replaced with a fake that returns one 768-dimension vector per text.
@@ -28,10 +29,14 @@ afterAll(async () => {
   await pool.end();
 });
 
-async function signup(email: string): Promise<{ token: string; userId: string }> {
-  const res = await request(app).post('/auth/signup').send({ email, password: 'correct horse battery' });
-  const me = await request(app).get('/auth/me').set('Authorization', `Bearer ${res.body.token}`);
-  return { token: res.body.token, userId: me.body.id };
+// Creates the user and signs a token directly. The signup route has its own tests, and its rate limit would
+// otherwise run out partway through this file.
+async function createUser(email: string): Promise<{ token: string; userId: string }> {
+  const { rows } = await pool.query<{ id: string }>(
+    "INSERT INTO users (email, password_hash) VALUES ($1, 'not-checked-in-these-tests') RETURNING id",
+    [email],
+  );
+  return { token: signToken(rows[0].id), userId: rows[0].id };
 }
 
 function upload(token: string, filename: string, contentType: string, content: Buffer) {
@@ -43,7 +48,7 @@ function upload(token: string, filename: string, contentType: string, content: B
 
 describe('POST /documents', () => {
   it('stores a PDF as one chunk per page, owned by the uploader', async () => {
-    const { token, userId } = await signup('ada@example.com');
+    const { token, userId } = await createUser('ada@example.com');
 
     const res = await upload(token, 'two-pages.pdf', 'application/pdf', fixture('two-pages.pdf'));
 
@@ -58,7 +63,7 @@ describe('POST /documents', () => {
   });
 
   it('stores a DOCX without page numbers', async () => {
-    const { token } = await signup('ada@example.com');
+    const { token } = await createUser('ada@example.com');
 
     const res = await upload(token, 'lease.docx', DOCX_TYPE, fixture('sample.docx'));
 
@@ -70,7 +75,7 @@ describe('POST /documents', () => {
   });
 
   it('keeps accented letters in the file name', async () => {
-    const { token } = await signup('ada@example.com');
+    const { token } = await createUser('ada@example.com');
 
     const res = await upload(token, 'café notes.txt', 'text/plain', Buffer.from('Budget approved.'));
 
@@ -79,7 +84,7 @@ describe('POST /documents', () => {
   });
 
   it('rejects an unsupported file type before reading it', async () => {
-    const { token } = await signup('ada@example.com');
+    const { token } = await createUser('ada@example.com');
 
     const res = await upload(token, 'setup.exe', 'application/octet-stream', Buffer.from('MZ'));
 
@@ -88,7 +93,7 @@ describe('POST /documents', () => {
   });
 
   it('rejects a file whose content does not match its type', async () => {
-    const { token } = await signup('ada@example.com');
+    const { token } = await createUser('ada@example.com');
 
     const res = await upload(token, 'two-pages.pdf', 'application/pdf', Buffer.from('just some text'));
 
@@ -97,7 +102,7 @@ describe('POST /documents', () => {
   });
 
   it('rejects a file over 10 MB', async () => {
-    const { token } = await signup('ada@example.com');
+    const { token } = await createUser('ada@example.com');
 
     const res = await upload(token, 'big.txt', 'text/plain', Buffer.alloc(TEN_MB + 1, 'a'));
 
@@ -106,7 +111,7 @@ describe('POST /documents', () => {
   });
 
   it('rejects a file with no extractable text', async () => {
-    const { token } = await signup('ada@example.com');
+    const { token } = await createUser('ada@example.com');
 
     const res = await upload(token, 'blank.txt', 'text/plain', Buffer.from('   \n\n   '));
 
@@ -115,7 +120,7 @@ describe('POST /documents', () => {
   });
 
   it('rejects a document that needs more than 1000 chunks, before any embedding call', async () => {
-    const { token } = await signup('ada@example.com');
+    const { token } = await createUser('ada@example.com');
     const text = Array.from({ length: 1100 }, (_, i) => `Section ${i}. ${'lorem ipsum dolor sit amet '.repeat(35)}`).join(
       '\n\n',
     );
@@ -138,8 +143,8 @@ describe('POST /documents', () => {
 
 describe('GET /documents', () => {
   it('lists each user only their own documents', async () => {
-    const ada = await signup('ada@example.com');
-    const grace = await signup('grace@example.com');
+    const ada = await createUser('ada@example.com');
+    const grace = await createUser('grace@example.com');
     await upload(ada.token, 'two-pages.pdf', 'application/pdf', fixture('two-pages.pdf'));
 
     const adaList = await request(app).get('/documents').set('Authorization', `Bearer ${ada.token}`);
@@ -147,5 +152,142 @@ describe('GET /documents', () => {
 
     expect(adaList.body.map((doc: { name: string }) => doc.name)).toEqual(['two-pages.pdf']);
     expect(graceList.body).toEqual([]);
+  });
+});
+
+describe('replacing a document by uploading the same name', () => {
+  it("bumps the version and keeps only the new version's chunks", async () => {
+    const { token } = await createUser('ada@example.com');
+    await upload(token, 'notes.txt', 'text/plain', Buffer.from('Old budget text for the first quarter.'));
+
+    const res = await upload(token, 'notes.txt', 'text/plain', Buffer.from('New budget text for the second quarter.'));
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ version: 2, replaced: true, previousVersion: 1 });
+    const list = await request(app).get('/documents').set('Authorization', `Bearer ${token}`);
+    expect(list.body).toHaveLength(1);
+    const { rows } = await pool.query<{ content: string }>('SELECT content FROM chunks');
+    expect(rows.map((row) => row.content)).toEqual(['New budget text for the second quarter.']);
+  });
+
+  it('leaves the old version untouched when embedding fails', async () => {
+    const { token } = await createUser('ada@example.com');
+    await upload(token, 'notes.txt', 'text/plain', Buffer.from('Original text.'));
+    vi.mocked(embed).mockRejectedValueOnce(new Error('embedding service is down'));
+
+    const res = await upload(token, 'notes.txt', 'text/plain', Buffer.from('Changed text.'));
+
+    expect(res.status).toBe(500);
+    const list = await request(app).get('/documents').set('Authorization', `Bearer ${token}`);
+    expect(list.body).toEqual([expect.objectContaining({ name: 'notes.txt', version: 1 })]);
+    const { rows } = await pool.query<{ content: string }>('SELECT content FROM chunks');
+    expect(rows.map((row) => row.content)).toEqual(['Original text.']);
+  });
+
+  it('leaves the old version untouched when the new file has no text', async () => {
+    const { token } = await createUser('ada@example.com');
+    await upload(token, 'notes.txt', 'text/plain', Buffer.from('Original text.'));
+
+    const res = await upload(token, 'notes.txt', 'text/plain', Buffer.from('   \n  '));
+
+    expect(res.status).toBe(422);
+    const { rows } = await pool.query<{ content: string }>('SELECT content FROM chunks');
+    expect(rows.map((row) => row.content)).toEqual(['Original text.']);
+  });
+
+  it("does not touch another user's document with the same name", async () => {
+    const ada = await createUser('ada@example.com');
+    const grace = await createUser('grace@example.com');
+    await upload(ada.token, 'notes.txt', 'text/plain', Buffer.from('Ada text.'));
+
+    const res = await upload(grace.token, 'notes.txt', 'text/plain', Buffer.from('Grace text.'));
+
+    expect(res.body).toMatchObject({ version: 1, replaced: false, previousVersion: null });
+    const adaList = await request(app).get('/documents').set('Authorization', `Bearer ${ada.token}`);
+    expect(adaList.body).toEqual([expect.objectContaining({ version: 1 })]);
+  });
+
+  it('queues two uploads of the same name instead of failing one of them', async () => {
+    const { token } = await createUser('ada@example.com');
+
+    const [first, second] = await Promise.all([
+      upload(token, 'notes.txt', 'text/plain', Buffer.from('First copy of the notes.')),
+      upload(token, 'notes.txt', 'text/plain', Buffer.from('Second copy of the notes.')),
+    ]);
+
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect([first.body.version, second.body.version].sort()).toEqual([1, 2]);
+    const list = await request(app).get('/documents').set('Authorization', `Bearer ${token}`);
+    expect(list.body).toEqual([expect.objectContaining({ version: 2 })]);
+  });
+
+  it('makes an upload wait while another transaction holds its name', async () => {
+    const { token, userId } = await createUser('ada@example.com');
+    // Another transaction takes the same lock that an upload of this name takes.
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`${userId}:notes.txt`]);
+
+      const pending = upload(token, 'notes.txt', 'text/plain', Buffer.from('Waiting upload.')).then((res) => res);
+      const outcome = await Promise.race([
+        pending.then(() => 'finished'),
+        new Promise((resolve) => setTimeout(() => resolve('still waiting'), 1000)),
+      ]);
+      expect(outcome).toBe('still waiting');
+
+      await holder.query('COMMIT');
+      expect((await pending).status).toBe(201);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+    }
+  });
+});
+
+describe('DELETE /documents/:id', () => {
+  it('removes the document and all of its chunks', async () => {
+    const { token } = await createUser('ada@example.com');
+    const created = await upload(token, 'two-pages.pdf', 'application/pdf', fixture('two-pages.pdf'));
+
+    const res = await request(app).delete(`/documents/${created.body.id}`).set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(204);
+    const list = await request(app).get('/documents').set('Authorization', `Bearer ${token}`);
+    expect(list.body).toEqual([]);
+    const { rows } = await pool.query<{ count: number }>('SELECT count(*)::int AS count FROM chunks');
+    expect(rows[0].count).toBe(0);
+  });
+
+  it("returns 404 for another user's document and keeps it", async () => {
+    const ada = await createUser('ada@example.com');
+    const grace = await createUser('grace@example.com');
+    const created = await upload(ada.token, 'notes.txt', 'text/plain', Buffer.from('Ada text.'));
+
+    const res = await request(app)
+      .delete(`/documents/${created.body.id}`)
+      .set('Authorization', `Bearer ${grace.token}`);
+
+    expect(res.status).toBe(404);
+    const list = await request(app).get('/documents').set('Authorization', `Bearer ${ada.token}`);
+    expect(list.body).toHaveLength(1);
+  });
+
+  it('returns 404 for an unknown id or one that is not a UUID', async () => {
+    const { token } = await createUser('ada@example.com');
+
+    const malformed = await request(app).delete('/documents/not-a-uuid').set('Authorization', `Bearer ${token}`);
+    const unknown = await request(app)
+      .delete('/documents/123e4567-e89b-42d3-a456-426614174000')
+      .set('Authorization', `Bearer ${token}`);
+
+    expect(malformed.status).toBe(404);
+    expect(unknown.status).toBe(404);
+  });
+
+  it('requires a login', async () => {
+    const res = await request(app).delete('/documents/123e4567-e89b-42d3-a456-426614174000');
+
+    expect(res.status).toBe(401);
   });
 });
