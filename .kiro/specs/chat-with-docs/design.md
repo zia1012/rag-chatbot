@@ -156,4 +156,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 - Hybrid search: finds clause numbers, codes and names that vectors miss.
 - Refuse rather than guess, with mandatory citations: the decision to defend in the demo.
 - Bearer token instead of cookies: simpler cross-domain setup, XSS exposure risk.
+- Signup says whether an email is already registered (409), because requirement 1.2 asks for a clear error. Login returns the same 401 for an unknown email and a wrong password. Signup still reveals registered emails, so the rate limit matters.
+- Rate limit: 20 signup or login attempts per IP per 15 minutes. `/auth/me` is not limited, because it needs a valid token.
+- Logout, session expiry and the no-token redirect do a full page load. Next.js keeps the React state of pages you leave, so a client-side redirect would bring back old form state.
 - No saved chat history, no OCR, no sharing, no streaming.

@@ -17,12 +17,12 @@ Commit and push after each task (or more often) so the history shows how the pro
   - Demo: the Vercel URL shows "API: ok, DB: ok"
 
 - [ ] 2. Sign up and log in
-  - [ ] 2.1 `POST /auth/signup`, `POST /auth/login` with zod, bcrypt and a 7-day JWT; `GET /auth/me`
+  - [x] 2.1 `POST /auth/signup`, `POST /auth/login` with zod, bcrypt and a 7-day JWT; `GET /auth/me`
     - _Requirements: 1.1, 1.2, 1.3, 1.5_
-  - [ ] 2.2 `requireAuth` middleware and rate limiting on auth routes. Set `app.set('trust proxy', 1)` so rate limits use the real client IP behind Render's proxy
+  - [x] 2.2 `requireAuth` middleware and rate limiting on auth routes. Set `app.set('trust proxy', 1)` so rate limits use the real client IP behind Render's proxy
     - _Requirements: 1.4, 1.6_
-  - [ ] 2.3 Tests: signup then login works, duplicate email rejected, wrong password 401, `/auth/me` without token 401
-  - [ ] 2.4 Web: `/login` page with signup/login toggle, token in localStorage, `/app` redirects to login without a token, logout. A shared fetch helper adds the token and, on any 401, clears it and redirects to login
+  - [x] 2.3 Tests: signup then login works, duplicate email rejected, wrong password 401, `/auth/me` without token 401
+  - [x] 2.4 Web: `/login` page with signup/login toggle, token in localStorage, `/app` redirects to login without a token, logout. A shared fetch helper adds the token and, on any 401, clears it and redirects to login
   - Demo: sign up on the deployed site, land on an empty `/app`, log out and back in
 
 - [ ] 3. Upload, parse, chunk, embed, and list documents
