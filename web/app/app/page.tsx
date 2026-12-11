@@ -1,7 +1,7 @@
 'use client';
 
-import { type ChangeEvent, useEffect, useState } from 'react';
-import { Chat } from '@/components/chat';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { Chat, type ChatHandle } from '@/components/chat';
 import { apiFetch, clearToken, getToken, goToLogin } from '@/lib/api';
 
 interface Doc {
@@ -10,6 +10,8 @@ interface Doc {
   fileType: string;
   version: number;
   createdAt: string;
+  summary: string | null;
+  suggestedQuestions: string[] | null;
 }
 
 interface UploadResult extends Doc {
@@ -25,13 +27,42 @@ async function listDocuments(): Promise<Doc[]> {
   return (await res.json()) as Doc[];
 }
 
+// The summary of one document and its suggested questions. Clicking a question sends it to the chat.
+function DocDetails({ doc, onAsk }: { doc: Doc; onAsk: (question: string) => void }) {
+  if (doc.summary === null) {
+    return <p className="mt-2 text-xs text-neutral-500">No summary for this document.</p>;
+  }
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <p className="whitespace-pre-wrap text-sm text-neutral-700">{doc.summary}</p>
+      {doc.suggestedQuestions && doc.suggestedQuestions.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="text-xs font-medium text-neutral-500">Ask about this document</p>
+          {doc.suggestedQuestions.map((question, index) => (
+            <button
+              key={index}
+              type="button"
+              onClick={() => onAsk(question)}
+              className="rounded border px-2 py-1 text-left text-xs hover:bg-neutral-50"
+            >
+              {question}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AppPage() {
   const [email, setEmail] = useState<string | null>(null);
   const [docs, setDocs] = useState<Doc[] | null>(null);
+  const [openDocId, setOpenDocId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const chatRef = useRef<ChatHandle>(null);
 
   useEffect(() => {
     if (!getToken()) {
@@ -153,22 +184,32 @@ export default function AppPage() {
                   <p className="text-xs text-neutral-500">
                     v{doc.version} · {doc.fileType.toUpperCase()} · {new Date(doc.createdAt).toLocaleDateString()}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(doc)}
-                    disabled={deletingId === doc.id}
-                    className="text-xs text-red-600 underline disabled:opacity-50"
-                  >
-                    {deletingId === doc.id ? 'Deleting...' : 'Delete'}
-                  </button>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setOpenDocId(openDocId === doc.id ? null : doc.id)}
+                      className="text-xs underline"
+                    >
+                      {openDocId === doc.id ? 'Hide' : 'Details'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(doc)}
+                      disabled={deletingId === doc.id}
+                      className="text-xs text-red-600 underline disabled:opacity-50"
+                    >
+                      {deletingId === doc.id ? 'Deleting...' : 'Delete'}
+                    </button>
+                  </div>
                 </div>
+                {openDocId === doc.id && <DocDetails doc={doc} onAsk={(question) => chatRef.current?.ask(question)} />}
               </li>
             ))}
           </ul>
         </aside>
 
         <main className="flex flex-1 flex-col p-6">
-          <Chat documentCount={docs === null ? null : docs.length} />
+          <Chat ref={chatRef} documentCount={docs === null ? null : docs.length} />
         </main>
       </div>
     </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type Ref, useImperativeHandle, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 
 export interface Source {
@@ -17,15 +17,21 @@ interface Message {
   sources?: Source[];
 }
 
+// Lets the page send a question into the chat, such as one of a document's suggested questions.
+export interface ChatHandle {
+  ask(question: string): void;
+}
+
 // The API receives at most this many earlier messages with each question.
 const HISTORY_LIMIT = 6;
 
 interface ChatProps {
   // Null while the document list is still loading.
   documentCount: number | null;
+  ref?: Ref<ChatHandle>;
 }
 
-export function Chat({ documentCount }: ChatProps) {
+export function Chat({ documentCount, ref }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
@@ -33,14 +39,11 @@ export function Chat({ documentCount }: ChatProps) {
 
   const canAsk = documentCount !== null && documentCount > 0;
 
-  async function ask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const question = draft.trim();
+  async function send(question: string) {
     if (!question || pending || !canAsk) return;
 
     const history = messages.slice(-HISTORY_LIMIT).map(({ role, content }) => ({ role, content }));
     setMessages((prev) => [...prev, { role: 'user', content: question }]);
-    setDraft('');
     setError(null);
     setPending(true);
     try {
@@ -59,6 +62,20 @@ export function Chat({ documentCount }: ChatProps) {
     } finally {
       setPending(false);
     }
+  }
+
+  // The page uses this to send a question, for example when a suggested question is clicked.
+  useImperativeHandle(ref, () => ({
+    ask: (question: string) => {
+      void send(question.trim());
+    },
+  }));
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const question = draft.trim();
+    setDraft('');
+    void send(question);
   }
 
   let hint: string | null = null;
@@ -80,7 +97,7 @@ export function Chat({ documentCount }: ChatProps) {
         )}
       </div>
 
-      <form onSubmit={ask} className="flex gap-2 border-t pt-4">
+      <form onSubmit={submit} className="flex gap-2 border-t pt-4">
         <input
           type="text"
           value={draft}
