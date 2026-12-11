@@ -1,6 +1,7 @@
 'use client';
 
 import { type ChangeEvent, useEffect, useState } from 'react';
+import { Chat } from '@/components/chat';
 import { apiFetch, clearToken, getToken, goToLogin } from '@/lib/api';
 
 interface Doc {
@@ -166,8 +167,8 @@ export default function AppPage() {
           </ul>
         </aside>
 
-        <main className="flex flex-1 items-center justify-center p-6">
-          <p className="text-neutral-500">Chat with your documents arrives in the next step.</p>
+        <main className="flex flex-1 flex-col p-6">
+          <Chat documentCount={docs === null ? null : docs.length} />
         </main>
       </div>
     </div>
