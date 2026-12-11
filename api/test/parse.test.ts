@@ -4,18 +4,20 @@ import { AppError } from '../src/lib/errors.js';
 import { detectFileType, parseDocument } from '../src/lib/parse.js';
 
 // Tesseract is replaced, so these tests need no language data and no network. Pages are still rendered for real.
-const { recognize, terminate, createWorker } = vi.hoisted(() => {
+const { recognize, terminate, setParameters, createWorker } = vi.hoisted(() => {
   const recognize = vi.fn();
   const terminate = vi.fn(async () => undefined);
-  const createWorker = vi.fn(async (..._args: unknown[]) => ({ recognize, terminate }));
-  return { recognize, terminate, createWorker };
+  const setParameters = vi.fn(async () => undefined);
+  const createWorker = vi.fn(async (..._args: unknown[]) => ({ recognize, terminate, setParameters }));
+  return { recognize, terminate, setParameters, createWorker };
 });
 
-vi.mock('tesseract.js', () => ({ createWorker }));
+vi.mock('tesseract.js', () => ({ createWorker, PSM: { AUTO: '3', SPARSE_TEXT: '11' } }));
 
 beforeEach(() => {
   recognize.mockReset();
-  recognize.mockResolvedValue({ data: { text: 'Name: Ada Lovelace' } });
+  recognize.mockResolvedValue({ data: { text: 'Name: Ada Lovelace', confidence: 95 } });
+  setParameters.mockClear();
   createWorker.mockClear();
   terminate.mockClear();
 });
@@ -78,7 +80,7 @@ describe('parseDocument', () => {
     expect(recognize).not.toHaveBeenCalled();
   });
 
-  it('reads a scanned page with OCR, sending it a picture of the page', async () => {
+  it('reads a scanned page with OCR, sending it the page picture as a PNG', async () => {
     const pages = await parseDocument(fixture('scan-image.pdf'), 'pdf');
 
     expect(pages.map((page) => page.text)).toEqual(['Name: Ada Lovelace']);
@@ -86,6 +88,26 @@ describe('parseDocument', () => {
     const picture = recognize.mock.calls[0][0] as Buffer;
     expect(picture.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47])); // PNG signature
     expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a confident scan once, as paragraphs', async () => {
+    await parseDocument(fixture('scan-image.pdf'), 'pdf');
+
+    expect(recognize).toHaveBeenCalledTimes(1);
+    expect(setParameters).toHaveBeenCalledWith({ tessedit_pageseg_mode: '3' });
+  });
+
+  it('reads a low-confidence scan again as sparse text and keeps both readings', async () => {
+    recognize
+      .mockResolvedValueOnce({ data: { text: 'Name', confidence: 50 } })
+      .mockResolvedValueOnce({ data: { text: 'ADA LOVELACE', confidence: 55 } });
+
+    const pages = await parseDocument(fixture('scan-image.pdf'), 'pdf');
+
+    expect(recognize).toHaveBeenCalledTimes(2);
+    expect(setParameters).toHaveBeenLastCalledWith({ tessedit_pageseg_mode: '11' });
+    expect(pages[0].text).toContain('Name');
+    expect(pages[0].text).toContain('ADA LOVELACE');
   });
 
   it('keeps a short PDF with no picture as it is, without OCR', async () => {
@@ -102,7 +124,7 @@ describe('parseDocument', () => {
   });
 
   it('refuses a scan that OCR reads as empty', async () => {
-    recognize.mockResolvedValue({ data: { text: '   ' } });
+    recognize.mockResolvedValue({ data: { text: '   ', confidence: 0 } });
 
     await expectAppError(parseDocument(fixture('scan-image.pdf'), 'pdf'), 422, /no extractable text/);
   });
