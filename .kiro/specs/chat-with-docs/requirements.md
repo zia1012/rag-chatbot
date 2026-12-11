@@ -32,7 +32,7 @@ A multi-user RAG app. Each user signs up, uploads private documents (PDF, DOCX, 
 **Acceptance criteria**
 1. The system SHALL accept PDF, DOCX, TXT and MD files up to 10 MB, checked by extension and MIME type.
 2. WHEN a PDF is uploaded THEN the system SHALL extract text page by page and tag each chunk with its page number.
-3. WHEN a file has no extractable text, or a PDF averages under 100 characters per page (for example a scanned PDF) THEN the system SHALL reject it with a clear message.
+3. WHEN a PDF page has little text and a picture (for example a scanned page) THEN the system SHALL read the picture with OCR. WHEN a file has no extractable text after that, or has more than 5 such pages, THEN the system SHALL reject it with a clear message.
 4. The system SHALL split text into chunks of about 1000 characters with 200 characters of overlap, breaking at paragraph boundaries where possible.
 5. The system SHALL NOT store the original file. Only chunks, embeddings and metadata are stored.
 6. WHEN an upload succeeds THEN the document SHALL appear in the user's document list with name, version and date.

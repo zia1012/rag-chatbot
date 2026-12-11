@@ -1,7 +1,24 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../src/lib/errors.js';
 import { detectFileType, parseDocument } from '../src/lib/parse.js';
+
+// Tesseract is replaced, so these tests need no language data and no network. Pages are still rendered for real.
+const { recognize, terminate, createWorker } = vi.hoisted(() => {
+  const recognize = vi.fn();
+  const terminate = vi.fn(async () => undefined);
+  const createWorker = vi.fn(async (..._args: unknown[]) => ({ recognize, terminate }));
+  return { recognize, terminate, createWorker };
+});
+
+vi.mock('tesseract.js', () => ({ createWorker }));
+
+beforeEach(() => {
+  recognize.mockReset();
+  recognize.mockResolvedValue({ data: { text: 'Name: Ada Lovelace' } });
+  createWorker.mockClear();
+  terminate.mockClear();
+});
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -55,6 +72,48 @@ describe('parseDocument', () => {
     expect(pages[1].text).toContain('beta');
   });
 
+  it('does not run OCR on pages that already have text', async () => {
+    await parseDocument(fixture('two-pages.pdf'), 'pdf');
+
+    expect(recognize).not.toHaveBeenCalled();
+  });
+
+  it('reads a scanned page with OCR, sending it a picture of the page', async () => {
+    const pages = await parseDocument(fixture('scan-image.pdf'), 'pdf');
+
+    expect(pages.map((page) => page.text)).toEqual(['Name: Ada Lovelace']);
+    expect(createWorker).toHaveBeenCalledWith('eng', 1, expect.objectContaining({ cacheMethod: 'none' }));
+    const picture = recognize.mock.calls[0][0] as Buffer;
+    expect(picture.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47])); // PNG signature
+    expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a short PDF with no picture as it is, without OCR', async () => {
+    const pages = await parseDocument(fixture('scan-like.pdf'), 'pdf');
+
+    expect(pages[0].text).toContain('Scanned page.');
+    expect(recognize).not.toHaveBeenCalled();
+  });
+
+  it('refuses a PDF with more than 5 scanned pages before running OCR', async () => {
+    await expectAppError(parseDocument(fixture('scan-many.pdf'), 'pdf'), 422, /reads up to 5 scanned pages/);
+
+    expect(createWorker).not.toHaveBeenCalled();
+  });
+
+  it('refuses a scan that OCR reads as empty', async () => {
+    recognize.mockResolvedValue({ data: { text: '   ' } });
+
+    await expectAppError(parseDocument(fixture('scan-image.pdf'), 'pdf'), 422, /no extractable text/);
+  });
+
+  it('says so when OCR fails, and still releases the worker', async () => {
+    recognize.mockRejectedValue(new Error('engine failed'));
+
+    await expectAppError(parseDocument(fixture('scan-image.pdf'), 'pdf'), 422, /scanned pages could not be read/);
+    expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
   it('reads DOCX text without page numbers', async () => {
     const pages = await parseDocument(fixture('sample.docx'), 'docx');
 
@@ -69,12 +128,8 @@ describe('parseDocument', () => {
     expect(pages[0].text).toBe('Budget approved.');
   });
 
-  it('rejects a file with no text, such as a scanned PDF', async () => {
+  it('rejects a file with no text', async () => {
     await expectAppError(parseDocument(Buffer.from('   \n  '), 'txt'), 422, /no extractable text/);
-  });
-
-  it('rejects a PDF with almost no selectable text, such as a scanned card', async () => {
-    await expectAppError(parseDocument(fixture('scan-like.pdf'), 'pdf'), 422, /almost no selectable text/);
   });
 
   it('rejects a corrupt PDF with a readable message', async () => {

@@ -15,3 +15,6 @@ ViralLens_Take-Home__Chat_With_Your_Documents.pdf
 
 .DS_Store
 Thumbs.db
+
+# OCR language data is read from node_modules. Never let a copy of it into the repo.
+*.traineddata*

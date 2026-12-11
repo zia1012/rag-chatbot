@@ -1,7 +1,9 @@
 import path from 'node:path';
 import mammoth from 'mammoth';
-import { extractText, getDocumentProxy } from 'unpdf';
+import { extractText, getDocumentProxy, inspectPages } from 'unpdf';
+import type { PDFDocumentProxy } from 'unpdf/pdfjs';
 import { AppError } from './errors.js';
+import { ocrPages } from './ocr.js';
 
 export type FileType = 'pdf' | 'docx' | 'txt' | 'md';
 
@@ -26,6 +28,11 @@ const ALLOWED_MIME: Record<FileType, readonly string[]> = {
 const PDF_SIGNATURE = Buffer.from('%PDF-');
 // DOCX is a zip archive, so it starts with the zip signature PK\x03\x04.
 const ZIP_SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+
+// A PDF page with fewer characters than this, and a picture on it, is a scan. Scanned pages are read with OCR.
+const SCANNED_PAGE_CHARS = 50;
+// OCR takes a few seconds a page, so one file may have at most this many scanned pages.
+const MAX_SCANNED_PAGES = 5;
 
 function isFileType(extension: string): extension is FileType {
   return FILE_TYPES.includes(extension);
@@ -52,39 +59,75 @@ export function detectFileType(name: string, mimeType: string, content: Buffer):
   return extension;
 }
 
-// A PDF page with a real text layer has hundreds of characters. A scanned page has almost none. A PDF that averages
-// fewer characters than this per page is treated as a scan, because the few words it has cannot answer questions.
-const MIN_PDF_CHARS_PER_PAGE = 100;
-
-// Returns the text of each page. Throws AppError when the file cannot be read or has too little text to answer from.
+// Returns the text of each page. Throws AppError when the file cannot be read or has no text at all.
 export async function parseDocument(content: Buffer, fileType: FileType): Promise<PageText[]> {
   const pages = await readPages(content, fileType);
-  const characters = pages.reduce((total, page) => total + page.text.trim().length, 0);
-  if (characters === 0) {
-    throw new AppError(422, 'This file has no extractable text. Scanned PDFs are not supported yet.');
-  }
-  if (fileType === 'pdf' && characters < MIN_PDF_CHARS_PER_PAGE * pages.length) {
-    throw new AppError(
-      422,
-      'This PDF has almost no selectable text. It is probably a scan or an image, and the app does not read images. Upload a PDF whose text you can select.',
-    );
+  if (pages.every((page) => page.text.trim() === '')) {
+    throw new AppError(422, 'This file has no extractable text.');
   }
   return pages;
 }
 
 async function readPages(content: Buffer, fileType: FileType): Promise<PageText[]> {
+  if (fileType === 'pdf') return readPdf(content);
   try {
-    if (fileType === 'pdf') {
-      const pdf = await getDocumentProxy(new Uint8Array(content));
-      const { text } = await extractText(pdf, { mergePages: false });
-      return text.map((pageText, index) => ({ page: index + 1, text: pageText }));
-    }
     if (fileType === 'docx') {
       const { value } = await mammoth.extractRawText({ buffer: content });
       return [{ page: null, text: value }];
     }
     return [{ page: null, text: content.toString('utf8').replace(/^\uFEFF/, '') }];
   } catch {
-    throw new AppError(422, 'This file could not be read. It may be corrupt or password-protected.');
+    throw unreadable();
   }
+}
+
+// Reads the text of each page. A page with little text and a picture on it is a scan, so its picture is read with OCR.
+async function readPdf(content: Buffer): Promise<PageText[]> {
+  let pdf: PDFDocumentProxy;
+  let pages: PageText[];
+  let inspected: { imageCount: number }[];
+  try {
+    pdf = await getDocumentProxy(new Uint8Array(content));
+    const { text } = await extractText(pdf, { mergePages: false });
+    pages = text.map((pageText, index) => ({ page: index + 1, text: pageText }));
+    inspected = (await inspectPages(pdf)).pages;
+  } catch {
+    throw unreadable();
+  }
+
+  // Pages are numbered from 1, so the page at index i is page i + 1.
+  const scanned: number[] = [];
+  pages.forEach((page, index) => {
+    if (page.text.trim().length < SCANNED_PAGE_CHARS && (inspected[index]?.imageCount ?? 0) > 0) {
+      scanned.push(index + 1);
+    }
+  });
+  if (scanned.length > MAX_SCANNED_PAGES) {
+    throw new AppError(
+      422,
+      `This PDF has ${scanned.length} scanned pages. The app reads up to ${MAX_SCANNED_PAGES} scanned pages per file. Split the file, or upload a PDF whose text you can select.`,
+    );
+  }
+  if (scanned.length > 0) {
+    const read = await readScans(pdf, scanned);
+    pages.forEach((page, index) => {
+      page.text = read.get(index + 1) ?? page.text;
+    });
+  }
+  return pages;
+}
+
+async function readScans(pdf: PDFDocumentProxy, pageNumbers: number[]): Promise<Map<number, string>> {
+  try {
+    return await ocrPages(pdf, pageNumbers);
+  } catch {
+    throw new AppError(
+      422,
+      'The scanned pages could not be read. Try a clearer scan, or a PDF whose text you can select.',
+    );
+  }
+}
+
+function unreadable(): AppError {
+  return new AppError(422, 'This file could not be read. It may be corrupt or password-protected.');
 }

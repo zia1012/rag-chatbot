@@ -104,7 +104,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Isolation.** Every documents and chunks query includes `user_id = $currentUser`. Document routes check ownership and return 404 for other users' ids.
 
-**Upload pipeline.** multer (memory, 10 MB) → parse by type → chunk → embed in batches → summary call → transaction.
+**Upload pipeline.** multer (memory, 10 MB) → parse by type (a scanned PDF page is read with OCR during parsing) → chunk → embed in batches → summary call → transaction.
 
 **Versioning.** Parse and embed first. Then in one transaction: delete any existing document with the same `(user_id, name)` (chunks cascade), insert the new document with `version = old + 1`, insert chunks. If anything fails before the transaction, the old version is untouched. Uploads of the same name by the same user first take a transaction-scoped advisory lock, so concurrent uploads queue up instead of colliding on the unique name.
 
@@ -133,6 +133,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 ## Libraries
 
 - API: express, cors, helmet, multer, bcryptjs, jsonwebtoken, pg, zod, @google/genai, unpdf, mammoth, express-rate-limit
+- OCR: tesseract.js (the engine, run on this server), @napi-rs/canvas (renders PDF pages to pictures for OCR, a peer dependency of unpdf), @tesseract.js-data/eng (English data, read from disk, so no network access is needed)
 - API dev: typescript, tsx, vitest, supertest, @types/*
 - Web: next, react, tailwindcss
 
@@ -150,7 +151,7 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 |---|---|
 | Unsupported extension, or the MIME type or content disagrees with it | 415 |
 | File over 10 MB, or more than 100 chunks | 413 |
-| No extractable text, a PDF that averages under 100 characters a page, or a file that cannot be read | 422 |
+| No extractable text, more than 5 scanned pages, a scanned page that OCR cannot read, or a file that cannot be read | 422 |
 | Gemini daily quota used up on every model | 503 "The daily AI limit is used up. It resets at midnight Pacific time." |
 | Gemini per-minute 429 after retries | 503 "AI is rate limited. Try again shortly." |
 | Gemini 503 (model overloaded) after retries | 503 "The AI service is busy. Try again shortly." |
@@ -175,10 +176,10 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 - Logout, session expiry and the no-token redirect do a full page load. Next.js keeps the React state of pages you leave, so a client-side redirect would bring back old form state.
 - DOCX, TXT and MD files have no pages, so their citations show the document name only.
 - Document names are matched exactly, including case. "Report.pdf" and "report.pdf" are two documents.
-- Scanned PDFs are rejected with "no extractable text". Text is read per page with no OCR.
+- Scanned pages are read with OCR (Tesseract, English) on this server, so the picture never leaves the server. The text then goes to Gemini, as all text does. A file with more than 5 scanned pages is refused, because OCR takes a few seconds a page.
 - Chat rate limit: 30 questions per IP per 10 minutes. Each question uses one embedding call and at most one answer call.
 - Citations show the whole chunk (up to 1000 characters), so a reader can check each claim.
 - The 0.5 similarity threshold is a starting value. It has not been checked against live embeddings, so a paraphrase with no shared words could be refused if its similarity falls below 0.5.
 - Documents are capped at 100 chunks, about 50,000 to 80,000 characters of text, depending on paragraph length. A longer PDF must be split before upload. The cap keeps each upload within the free embedding limit of 100 texts a minute.
 - Each upload makes one more model call for the summary. The upload takes a few seconds longer, and the call counts against the free daily quota.
-- No saved chat history, no OCR, no sharing, no streaming.
+- No saved chat history, no sharing, no streaming.

@@ -1,4 +1,4 @@
-# Chat With Your Documents
+﻿# Chat With Your Documents
 
 Upload PDF, Word, text or Markdown files, then ask questions about them in plain language. Answers come only from your own documents, with citations to the passages they came from. When the documents do not answer a question, the app says so instead of guessing.
 
@@ -85,7 +85,7 @@ flowchart LR
 **Uploading a file**
 
 1. The file is checked by extension, MIME type and content. A PDF must start with `%PDF-`, and a DOCX must be a zip file. The limit is 10 MB.
-2. The text is extracted page by page (PDF with unpdf, DOCX with mammoth). A PDF that averages under 100 characters a page is treated as a scan and refused, because the app does not read images.
+2. The text is extracted page by page (PDF with unpdf, DOCX with mammoth). A page with little text and a picture is a scan. Its picture is read with OCR (Tesseract, English) on this server.
 3. The text is split into chunks of about 1,000 characters with 200 characters of overlap. Splits fall between paragraphs where possible. A file that makes more than 100 chunks is refused.
 4. Each chunk becomes a 768-number vector from `gemini-embedding-001`. The answer model also writes a short summary and three suggested questions. If that step fails, the document still saves.
 5. The document, its chunks and its vectors are saved in one transaction. Uploading a file with the same name replaces the old version and adds 1 to its version number.
@@ -114,7 +114,7 @@ The first two tables show the limits the app enforces. The third table shows the
 | Chunks per file | 100 | Each chunk is about 1,000 characters. Larger files are refused. |
 | Text per file, TXT, MD and DOCX | About 50,000 to 80,000 characters | Depends on paragraph length. |
 | Pages per PDF | About 25 typical pages | Each page is split on its own. A page of about 3,000 characters makes four chunks. A page with little text still makes one. |
-| Text per PDF page | At least 100 characters on average | Scanned PDFs and PDFs that are mostly pictures are refused. Pictures are not read. |
+| Scanned pages per PDF | Up to 5 | A page with little text and a picture is read with OCR, in English. Each page takes a few seconds. More than 5 are refused. |
 | Text read for the summary | First 15,000 characters | The summary and the suggested questions cover only the start. |
 | Documents per user | No cap | In practice, the storage and the daily embedding quota limit the count. |
 
@@ -160,11 +160,12 @@ Billing on the Google project raises these quotas. The app is built for the free
 - **100 chunks per file.** The free embedding limit is 100 texts a minute, so one upload must fit in one request and one minute. A bigger file is refused with the reason, and the user splits it.
 - **Two answer models.** `gemini-3.5-flash-lite` answers first. `gemini-3.1-flash-lite` answers when the first is busy, out of quota, or too slow.
 - **Signup says when an email is taken.** The brief asks for a clear error, so signup returns 409 for a registered email. Login returns the same 401 for an unknown email and a wrong password. Signup and login allow 20 attempts per IP address every 15 minutes.
+- **OCR on our server.** Scanned pages are read with Tesseract on this server, so the picture never goes to another service. The text it finds then goes to Gemini, as all text does.
 - **Full page loads on logout.** Next.js keeps the state of a page after you leave it. A full page load clears old form data.
 
 ## Not built, and why
 
-- **OCR for scanned PDFs.** It needs an OCR service or a large library. Scanned PDFs, and PDFs that are mostly pictures, are refused with a message that says so.
+- **Other languages in OCR.** OCR reads English only. Other languages need their own data package and a check on real files.
 - **Table structure.** Tables are read as plain text, so an answer can mix up columns. The citation shows the original passage, so a reader can check it.
 - **Saved chat history.** The brief does not ask for it, and stored conversations add privacy risk.
 - **Sharing between users.** It would widen who can read a document.
@@ -179,7 +180,7 @@ Billing on the Google project raises these quotas. The app is built for the free
 - **Cold starts.** The free API host sleeps when idle. The first load can take up to a minute, and the app shows a waking message.
 - **Unverified cutoff.** The 0.5 similarity cutoff has not been tested on real documents. A paraphrase with no shared words can be refused, and an unrelated question can reach the model.
 - **Prompt injection.** A document can contain instructions aimed at the model. Passages are marked as data, and the rules tell the model to ignore instructions inside them. That lowers the risk but does not remove it.
-- **Pictures are not read.** Text inside pictures, such as the name on a scanned ID card, cannot be searched. A PDF that is mostly pictures is refused. Text in a PDF that is mostly text is read, and its pictures are ignored.
+- **OCR mistakes.** OCR reads printed English well, but photos, glare and handwriting can produce wrong words. Check the citation before relying on an answer.
 - **Token in localStorage.** A cross-site scripting bug would expose the login token.
 - **Dense tables.** A table-heavy file of 100 chunks may exceed the embedding limit of 30,000 tokens a minute. This has not been tested yet.
 - **Speed.** In our tests, answers from `gemini-3.5-flash-lite` took about one second and summaries about four. When a model is busy, one call can take 30 seconds before it fails. One upload took 35 seconds when both models were busy.
