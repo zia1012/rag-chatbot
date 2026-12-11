@@ -19,6 +19,7 @@ const { vectorFor } = vi.hoisted(() => ({
 vi.mock('../src/lib/gemini.js', () => ({
   embed: vi.fn(async (texts: string[]) => texts.map((text) => vectorFor(text))),
   generateAnswer: vi.fn(async () => 'Rent is due on the first day of each month [1].'),
+  summarize: vi.fn(async () => ({ summary: 'A lease for one flat.', questions: ['One?', 'Two?', 'Three?'] })),
 }));
 
 beforeAll(async () => {

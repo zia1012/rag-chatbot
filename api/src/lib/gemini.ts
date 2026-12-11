@@ -1,5 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
+import { z } from 'zod';
 import { AppError } from './errors.js';
+import { SUMMARY_RULES } from './prompt.js';
 
 // gemini-2.5-flash is deprecated, so the answer model is named in full. It has a free tier.
 const ANSWER_MODEL = 'gemini-3.8-flash';
@@ -7,10 +9,36 @@ const EMBEDDING_MODEL = 'gemini-embedding-001';
 const EMBEDDING_DIMENSIONS = 768;
 // Texts per request. Longer lists are split into several requests.
 const BATCH_SIZE = 100;
+// A summary reads only the start of a document.
+const SUMMARY_CHARS = 15000;
 const MAX_ATTEMPTS = 4;
 const BASE_DELAY_MS = 1000;
 
 export type EmbedTask = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY';
+
+export interface Summary {
+  summary: string;
+  questions: string[];
+}
+
+// Checks the model's reply. Anything in another shape is rejected, so it is never stored.
+const summaryReply = z.object({
+  summary: z.string().trim().min(1).max(1000),
+  questions: z
+    .array(z.string().trim().min(1).max(200))
+    .min(3)
+    .transform((questions) => questions.slice(0, 3)),
+});
+
+// Sent with the request, so the model returns the right shape from the start.
+const SUMMARY_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string' },
+    questions: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['summary', 'questions'],
+};
 
 let client: GoogleGenAI | undefined;
 
@@ -57,6 +85,24 @@ export async function generateAnswer(systemInstruction: string, prompt: string):
     }),
   );
   return response.text ?? '';
+}
+
+// Summarizes the start of a document and suggests three questions it can answer. Throws when the call fails or the
+// reply has the wrong shape. The caller decides what to do then.
+export async function summarize(text: string): Promise<Summary> {
+  const response = await callWithRetry(() =>
+    gemini().models.generateContent({
+      model: ANSWER_MODEL,
+      contents: `Document text:\n${text.slice(0, SUMMARY_CHARS)}`,
+      config: {
+        systemInstruction: SUMMARY_RULES,
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+        responseJsonSchema: SUMMARY_SCHEMA,
+      },
+    }),
+  );
+  return summaryReply.parse(JSON.parse(response.text ?? ''));
 }
 
 function normalize(values: number[]): number[] {

@@ -4,11 +4,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { app } from '../src/app.js';
 import { pool, runSchema } from '../src/db.js';
 import { signToken } from '../src/lib/auth.js';
-import { embed } from '../src/lib/gemini.js';
+import { embed, summarize } from '../src/lib/gemini.js';
 
 // The Gemini embedding call is replaced with a fake that returns one 768-dimension vector per text.
 vi.mock('../src/lib/gemini.js', () => ({
   embed: vi.fn(async (texts: string[]) => texts.map(() => new Array(768).fill(0.5))),
+  summarize: vi.fn(async () => ({
+    summary: 'A short summary of the document.',
+    questions: ['First question?', 'Second question?', 'Third question?'],
+  })),
 }));
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -289,5 +293,47 @@ describe('DELETE /documents/:id', () => {
     const res = await request(app).delete('/documents/123e4567-e89b-42d3-a456-426614174000');
 
     expect(res.status).toBe(401);
+  });
+});
+
+describe('document summaries', () => {
+  it('stores the summary and three suggested questions with the document', async () => {
+    const { token } = await createUser('ada@example.com');
+
+    await upload(token, 'notes.txt', 'text/plain', Buffer.from('Budget approved for Q3.'));
+
+    const list = await request(app).get('/documents').set('Authorization', `Bearer ${token}`);
+    expect(list.body[0]).toMatchObject({
+      summary: 'A short summary of the document.',
+      suggestedQuestions: ['First question?', 'Second question?', 'Third question?'],
+    });
+  });
+
+  it('still saves the document when the summary fails', async () => {
+    vi.mocked(summarize).mockRejectedValueOnce(new Error('model is down'));
+    const { token } = await createUser('ada@example.com');
+
+    const res = await upload(token, 'notes.txt', 'text/plain', Buffer.from('Budget approved for Q3.'));
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ summary: null, suggestedQuestions: null });
+    const { rows } = await pool.query<{ count: number }>('SELECT count(*)::int AS count FROM chunks');
+    expect(rows[0].count).toBe(1);
+  });
+
+  it('replaces the summary along with the document', async () => {
+    const { token } = await createUser('ada@example.com');
+    await upload(token, 'notes.txt', 'text/plain', Buffer.from('Budget approved for Q3.'));
+    vi.mocked(summarize).mockResolvedValueOnce({
+      summary: 'The new version moves the launch.',
+      questions: ['When is the launch?', 'What changed?', 'Who approved it?'],
+    });
+
+    await upload(token, 'notes.txt', 'text/plain', Buffer.from('The launch moved to October.'));
+
+    const list = await request(app).get('/documents').set('Authorization', `Bearer ${token}`);
+    expect(list.body).toEqual([
+      expect.objectContaining({ version: 2, summary: 'The new version moves the launch.' }),
+    ]);
   });
 });

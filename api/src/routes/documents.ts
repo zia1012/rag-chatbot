@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { pool } from '../db.js';
 import { chunkPages, type Chunk } from '../lib/chunk.js';
 import { AppError } from '../lib/errors.js';
-import { embed } from '../lib/gemini.js';
+import { embed, summarize, type Summary } from '../lib/gemini.js';
 import { detectFileType, parseDocument, type FileType } from '../lib/parse.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 
@@ -12,7 +12,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 // Caps how much of the free embedding quota one upload can use.
 const MAX_CHUNKS = 1000;
 
-// Files stay in memory. Nothing is written to disk, and only the chunks and vectors are saved.
+// Files stay in memory. Nothing is written to disk, and only the chunks, vectors and summary are saved.
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE_BYTES, files: 1 },
@@ -54,7 +54,8 @@ documentsRouter.post('/', receiveFile, async (req, res) => {
 
   const fileType = detectFileType(file.originalname, file.mimetype, file.buffer);
   const name = documentName(file.originalname);
-  const chunks = chunkPages(await parseDocument(file.buffer, fileType));
+  const pages = await parseDocument(file.buffer, fileType);
+  const chunks = chunkPages(pages);
   if (chunks.length > MAX_CHUNKS) {
     throw new AppError(
       413,
@@ -62,12 +63,20 @@ documentsRouter.post('/', receiveFile, async (req, res) => {
     );
   }
 
-  // Embedding happens before the database is touched, so a failure here leaves the old version alone.
+  // Embedding and summarizing happen before the database is touched, so a failure here leaves the old version alone.
   const vectors = await embed(
     chunks.map((chunk) => chunk.content),
     'RETRIEVAL_DOCUMENT',
   );
-  const { document, previousVersion } = await saveDocument(req.userId as string, name, fileType, chunks, vectors);
+  const summary = await trySummarize(pages.map((page) => page.text).join('\n\n'));
+  const { document, previousVersion } = await saveDocument(
+    req.userId as string,
+    name,
+    fileType,
+    chunks,
+    vectors,
+    summary,
+  );
   res.status(201).json({
     ...toDocumentJson(document),
     replaced: previousVersion !== null,
@@ -85,6 +94,18 @@ documentsRouter.delete('/:id', async (req, res) => {
   if (result.rowCount === 0) throw new AppError(404, 'Document not found.');
   res.status(204).end();
 });
+
+// The summary is extra. If the model call fails or its reply has the wrong shape, the document is saved without one.
+// Only the error code is logged, never the document text or the reply.
+async function trySummarize(text: string): Promise<Summary | null> {
+  try {
+    return await summarize(text);
+  } catch (err) {
+    const { code, name } = (err ?? {}) as { code?: string; name?: string };
+    console.error('Summary skipped:', code ?? name ?? 'unknown error');
+    return null;
+  }
+}
 
 // Reads the one "file" field. It runs after requireAuth, so anonymous requests are never parsed.
 function receiveFile(req: Request, res: Response, next: NextFunction): void {
@@ -111,14 +132,15 @@ function documentName(originalName: string): string {
 }
 
 // One transaction. The previous version (same user and name) is deleted, its chunks go with it through
-// ON DELETE CASCADE, and the new version is inserted. Other requests see the old version until the commit,
-// then the new one. They never see neither version or both.
+// ON DELETE CASCADE, and the new version is inserted with its summary. Other requests see the old version until the
+// commit, then the new one. They never see neither version or both.
 async function saveDocument(
   userId: string,
   name: string,
   fileType: FileType,
   chunks: Chunk[],
   vectors: number[][],
+  summary: Summary | null,
 ): Promise<SavedDocument> {
   const client = await pool.connect();
   try {
@@ -133,10 +155,17 @@ async function saveDocument(
     const previousVersion = previous.rows[0]?.version ?? null;
 
     const { rows } = await client.query<DocumentRow>(
-      `INSERT INTO documents (user_id, name, file_type, version)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO documents (user_id, name, file_type, version, summary, suggested_questions)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)
        RETURNING id, name, file_type, version, summary, suggested_questions, created_at`,
-      [userId, name, fileType, (previousVersion ?? 0) + 1],
+      [
+        userId,
+        name,
+        fileType,
+        (previousVersion ?? 0) + 1,
+        summary?.summary ?? null,
+        summary ? JSON.stringify(summary.questions) : null,
+      ],
     );
     const document = rows[0];
 

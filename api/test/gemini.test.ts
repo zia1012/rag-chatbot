@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { embed, withRetry } from '../src/lib/gemini.js';
+import { embed, summarize, withRetry } from '../src/lib/gemini.js';
 
 // The Gemini SDK is replaced, so no test sends a request to Google.
-const { embedContent } = vi.hoisted(() => ({ embedContent: vi.fn() }));
+const { embedContent, generateContent } = vi.hoisted(() => ({
+  embedContent: vi.fn(),
+  generateContent: vi.fn(),
+}));
 
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class {
-    models = { embedContent };
+    models = { embedContent, generateContent };
   },
 }));
 
@@ -54,6 +57,38 @@ describe('embed', () => {
 
     await assertion;
     expect(embedContent).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('summarize', () => {
+  beforeEach(() => {
+    generateContent.mockReset();
+  });
+
+  it('asks for JSON, sends only the first 15,000 characters, and keeps three questions', async () => {
+    generateContent.mockResolvedValue({
+      text: JSON.stringify({ summary: 'A lease for one flat.', questions: ['Q1?', 'Q2?', 'Q3?', 'Q4?'] }),
+    });
+    const text = 'a'.repeat(15000) + 'Z'.repeat(5000);
+
+    const result = await summarize(text);
+
+    expect(result).toEqual({ summary: 'A lease for one flat.', questions: ['Q1?', 'Q2?', 'Q3?'] });
+    const [params] = generateContent.mock.calls[0];
+    expect(params.config.responseMimeType).toBe('application/json');
+    expect(params.contents).not.toContain('Z');
+  });
+
+  it('rejects a reply with fewer than three questions', async () => {
+    generateContent.mockResolvedValue({ text: JSON.stringify({ summary: 'Short.', questions: ['Q1?', 'Q2?'] }) });
+
+    await expect(summarize('Some text.')).rejects.toThrow();
+  });
+
+  it('rejects a reply that is not JSON', async () => {
+    generateContent.mockResolvedValue({ text: 'Sure, here is a summary.' });
+
+    await expect(summarize('Some text.')).rejects.toThrow();
   });
 });
 
