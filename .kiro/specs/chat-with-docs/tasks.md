@@ -66,12 +66,12 @@ Commit and push after each task (or more often) so the history shows how the pro
   - Demo: cited answer with clickable page citations; unrelated question gets the not-found reply (UI checked with mocked replies; live answers need GEMINI_API_KEY)
 
 - [ ] 6. Summaries and suggested questions
-  - [ ] 6.1 `summarize()` in `lib/gemini.ts`: JSON mode on first ~15k chars → `{ summary, questions[3] }`, stored on the document; failure doesn't block upload
+  - [x] 6.1 `summarize()` in `lib/gemini.ts`: JSON mode on first ~15k chars → `{ summary, questions[3] }`, stored on the document; failure doesn't block upload
     - _Requirements: 7.1, 7.2_
-  - [ ] 6.2 Tests: summary stored with fake Gemini; upload succeeds when summary fails
-  - [ ] 6.3 Web: expand a document to see summary; clicking a question sends it to chat
+  - [x] 6.2 Tests: summary stored with fake Gemini; upload succeeds when summary fails
+  - [x] 6.3 Web: expand a document to see summary; clicking a question sends it to chat
     - _Requirements: 7.3_
-  - Demo: upload an unfamiliar PDF, read the summary, click a question, get a cited answer
+  - Demo: upload an unfamiliar PDF, read the summary, click a question, get a cited answer (UI checked with a stored summary; the upload and the live answer need GEMINI_API_KEY)
 
 - [ ] 7. Production hardening
   - [ ] 7.1 Clear errors for oversized/unsupported files, too many chunks, and Gemini 429

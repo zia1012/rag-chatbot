@@ -120,7 +120,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Follow-ups.** The client sends the last 6 messages. The search query is the previous user question plus the current one. History is also passed to the LLM for context.
 
-**Summaries.** One Gemini JSON-mode call on the first ~15k characters returns `{ summary, questions[3] }`. Failure is logged (without content) and ignored.
+**Summaries.** One call to `gemini-3.8-flash` in JSON mode, on the first 15,000 characters of the document. It returns `{ summary, questions[3] }`. A JSON schema is sent with the request, and the reply is checked before it is stored. The call runs after embedding and before the transaction, so a replaced document gets a new summary. If the call fails or the reply has the wrong shape, the document is saved without one. Only the error code is logged.
 
 **Gemini module.** All Gemini calls go through `lib/gemini.ts` (`embed`, `generateAnswer`, `summarize`) so tests can replace it with a fake.
 
@@ -169,4 +169,5 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 - Chat rate limit: 30 questions per IP per 10 minutes. Each question uses one embedding call and at most one answer call.
 - Citations show the whole chunk (up to 1000 characters), so a reader can check each claim.
 - The 0.5 similarity threshold is a starting value. It has not been checked against live embeddings, so a paraphrase with no shared words could be refused if its similarity falls below 0.5.
+- Each upload makes one more model call for the summary. The upload takes a few seconds longer, and the call counts against the free daily quota.
 - No saved chat history, no OCR, no sharing, no streaming.
