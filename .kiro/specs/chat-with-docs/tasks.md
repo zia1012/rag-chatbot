@@ -6,10 +6,10 @@ Commit and push after each task (or more often) so the history shows how the pro
   - [x] 1.1 Set up the `api` package: Express + TypeScript, `src/app.ts` (exported app), `src/index.ts` (listens on `process.env.PORT`), `src/db.ts`, `src/schema.ts` (schema SQL as a string, run on boot, so the build doesn't need to copy `.sql` files), `GET /health` running `SELECT 1`, CORS limited to `WEB_ORIGIN`, helmet. Scripts: `dev` (tsx watch), `build` (tsc), `start` (node dist), `test` (vitest)
     - _Requirements: 3.4, 9.4_
   - [x] 1.2 Add vitest + supertest and a test that `/health` returns 200. Tests use the local `chatbot_test` database through `DATABASE_URL_TEST`, never the production database
-  - [ ] 1.3 Create the `web` app with create-next-app (App Router, Tailwind, TypeScript). Home page calls `/health` and shows the status. Add `!.env.example` to `web/.gitignore` (the Next default `.env*` rule would hide it)
-  - [ ] 1.4 Add `api/.env.example`, `web/.env.example`, and `CLAUDE.md` with project rules
+  - [x] 1.3 Create the `web` app with create-next-app (App Router, Tailwind, TypeScript). Home page calls `/health` and shows the status. Add `!.env.example` to `web/.gitignore` (the Next default `.env*` rule would hide it)
+  - [x] 1.4 Add `api/.env.example`, `web/.env.example`, and `CLAUDE.md` with project rules
     - _Requirements: 9.3_
-  - [ ] 1.5 Deploy
+  - [ ] 1.5 Deploy (deferred: done last, after all code tasks)
     - Neon: create the database, enable pgvector
     - Render: web service from the GitHub repo, root dir `api`, build `npm ci && npm run build`, start `npm start`, health check `/health`, env vars set
     - Vercel: project from the GitHub repo, root dir `web`, `NEXT_PUBLIC_API_URL` set; then set `WEB_ORIGIN` on Render to the Vercel URL
