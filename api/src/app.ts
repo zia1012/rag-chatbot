@@ -2,8 +2,13 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { pool } from './db.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { authRouter } from './routes/auth.js';
 
 export const app = express();
+
+// Render's proxy sits in front of the API. Trust one hop so rate limits see the real client IP.
+app.set('trust proxy', 1);
 
 app.use(helmet());
 // With WEB_ORIGIN unset, no allow-origin header is sent, so browsers block cross-origin calls.
@@ -18,3 +23,7 @@ app.get('/health', async (_req, res) => {
     res.status(503).json({ api: 'ok', db: 'error' });
   }
 });
+
+app.use('/auth', authRouter);
+
+app.use(errorHandler);

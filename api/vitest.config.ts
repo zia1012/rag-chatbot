@@ -12,6 +12,7 @@ export default defineConfig({
     env: {
       DATABASE_URL: testDatabaseUrl,
       WEB_ORIGIN: 'http://localhost:3000',
+      JWT_SECRET: 'test-only-secret-that-is-long-enough-1234567890',
     },
     // Test files share one database, so run them one after another.
     fileParallelism: false,
