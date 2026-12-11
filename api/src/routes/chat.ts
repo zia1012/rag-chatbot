@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 import { generateAnswer } from '../lib/gemini.js';
+import { log } from '../lib/log.js';
 import { buildPrompt, finalizeAnswer, NOT_FOUND, SYSTEM_PROMPT, type Source } from '../lib/prompt.js';
 import { followUpQuery, hybridSearch, isNotFound } from '../lib/search.js';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -34,13 +35,23 @@ const limiter = rateLimit({
 export const chatRouter = Router();
 
 chatRouter.post('/', limiter, requireAuth, async (req, res) => {
+  const started = Date.now();
   const parsed = chatBody.safeParse(req.body);
   if (!parsed.success) throw new AppError(400, 'Send a question of 1 to 1000 characters.');
   const { message, history } = parsed.data;
 
   const search = await hybridSearch(req.userId as string, followUpQuery(message, history));
   // Refuse without calling the model when no chunk shares a word with the question and none is close in meaning.
-  if (isNotFound(search.keywordHits, search.bestSimilarity)) {
+  const refused = isNotFound(search.keywordHits, search.bestSimilarity);
+  log('chat.search', {
+    history: history.length,
+    chunks: search.hits.length,
+    keyword_hits: search.keywordHits,
+    best_similarity: search.bestSimilarity === null ? 'none' : Number(search.bestSimilarity.toFixed(3)),
+    refused,
+    ms: Date.now() - started,
+  });
+  if (refused) {
     res.json({ answer: NOT_FOUND, sources: [] });
     return;
   }
@@ -52,6 +63,13 @@ chatRouter.post('/', limiter, requireAuth, async (req, res) => {
     page: hit.page,
     snippet: hit.content,
   }));
+  const answerStarted = Date.now();
   const raw = await generateAnswer(SYSTEM_PROMPT, buildPrompt(message, history, sources));
-  res.json(finalizeAnswer(raw, sources));
+  const answer = finalizeAnswer(raw, sources);
+  log('chat.answer', {
+    cited: answer.sources.length,
+    not_found: answer.answer === NOT_FOUND,
+    ms: Date.now() - answerStarted,
+  });
+  res.json(answer);
 });

@@ -6,7 +6,7 @@ A multi-user RAG app. Each user signs up, uploads private documents (PDF, DOCX, 
 
 **Fixed constraints**
 - TypeScript throughout: Next.js + Tailwind frontend, Express backend.
-- AI: Gemini free tier. `gemini-3.8-flash` for answers, `gemini-embedding-001` (768 dimensions) for embeddings.
+- AI: Gemini free tier. `gemini-3.5-flash-lite` for answers and summaries, with `gemini-3.1-flash-lite` as the fallback, and `gemini-embedding-001` (768 dimensions) for embeddings.
 - Hosting: Vercel (web), Render free tier (API), Neon free Postgres with pgvector.
 - Chat history is not saved (browser memory only).
 - No ready-made "chat with your docs" product or template. No secrets in the repo.

@@ -5,6 +5,7 @@ import { pool } from '../db.js';
 import { chunkPages, type Chunk } from '../lib/chunk.js';
 import { AppError } from '../lib/errors.js';
 import { embed, summarize, type Summary } from '../lib/gemini.js';
+import { log } from '../lib/log.js';
 import { detectFileType, parseDocument, type FileType } from '../lib/parse.js';
 import { requireAuth } from '../middleware/requireAuth.js';
 
@@ -49,6 +50,7 @@ documentsRouter.get('/', async (req, res) => {
 });
 
 documentsRouter.post('/', receiveFile, async (req, res) => {
+  const started = Date.now();
   const file = req.file;
   if (!file) throw new AppError(400, 'Choose a file to upload.');
 
@@ -56,6 +58,13 @@ documentsRouter.post('/', receiveFile, async (req, res) => {
   const name = documentName(file.originalname);
   const pages = await parseDocument(file.buffer, fileType);
   const chunks = chunkPages(pages);
+  log('upload.parsed', {
+    file_type: fileType,
+    bytes: file.size,
+    pages: pages.length,
+    chunks: chunks.length,
+    ms: Date.now() - started,
+  });
   if (chunks.length > MAX_CHUNKS) {
     throw new AppError(
       413,
@@ -64,11 +73,15 @@ documentsRouter.post('/', receiveFile, async (req, res) => {
   }
 
   // Embedding and summarizing happen before the database is touched, so a failure here leaves the old version alone.
+  const embedStarted = Date.now();
   const vectors = await embed(
     chunks.map((chunk) => chunk.content),
     'RETRIEVAL_DOCUMENT',
   );
+  log('upload.embedded', { chunks: vectors.length, ms: Date.now() - embedStarted });
+
   const summary = await trySummarize(pages.map((page) => page.text).join('\n\n'));
+  const saveStarted = Date.now();
   const { document, previousVersion } = await saveDocument(
     req.userId as string,
     name,
@@ -77,6 +90,13 @@ documentsRouter.post('/', receiveFile, async (req, res) => {
     vectors,
     summary,
   );
+  log('upload.saved', {
+    document: document.id,
+    version: document.version,
+    replaced: previousVersion !== null,
+    ms: Date.now() - saveStarted,
+    total_ms: Date.now() - started,
+  });
   res.status(201).json({
     ...toDocumentJson(document),
     replaced: previousVersion !== null,
@@ -96,13 +116,17 @@ documentsRouter.delete('/:id', async (req, res) => {
 });
 
 // The summary is extra. If the model call fails or its reply has the wrong shape, the document is saved without one.
-// Only the error code is logged, never the document text or the reply.
+// The log gets only the reason: an error code, or the message the user sees. Never the document text or the reply.
 async function trySummarize(text: string): Promise<Summary | null> {
+  const started = Date.now();
   try {
-    return await summarize(text);
+    const summary = await summarize(text);
+    log('upload.summary', { status: 'ok', ms: Date.now() - started });
+    return summary;
   } catch (err) {
     const { code, name } = (err ?? {}) as { code?: string; name?: string };
-    console.error('Summary skipped:', code ?? name ?? 'unknown error');
+    const reason = err instanceof AppError ? err.message : (code ?? name ?? 'unknown error');
+    log('upload.summary', { status: 'skipped', reason, ms: Date.now() - started });
     return null;
   }
 }

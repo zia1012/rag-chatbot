@@ -14,8 +14,13 @@ export default defineConfig({
       WEB_ORIGIN: 'http://localhost:3000',
       JWT_SECRET: 'test-only-secret-that-is-long-enough-1234567890',
       GEMINI_API_KEY: 'test-key-never-sent-to-google',
+      // Fixed here, so model settings in a local .env cannot change test results.
+      GEMINI_ANSWER_MODEL: 'gemini-3.5-flash-lite',
+      GEMINI_FALLBACK_MODEL: 'gemini-3.1-flash-lite',
     },
     // Test files share one database, so run them one after another.
     fileParallelism: false,
+    // Request and call logs print during tests. They show only for a test that fails.
+    silent: 'passed-only',
   },
 });

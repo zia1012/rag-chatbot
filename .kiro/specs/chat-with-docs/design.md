@@ -18,7 +18,8 @@ flowchart LR
 
 - `gemini-embedding-001` embeds many chunks per call and supports a 768-dimension output. Chunks use task type `RETRIEVAL_DOCUMENT`, questions use `RETRIEVAL_QUERY`. `gemini-embedding-2` returns one combined vector for multiple inputs, so it is a worse fit.
 - The Gemini free tier may use inputs to improve Google's products. This goes in the README risks.
-- `gemini-2.5-flash` is deprecated. Answers use `gemini-3.8-flash`, which the pricing page lists as free of charge for input and output. Its daily and per-minute free limits are not in the docs, so they must be checked in AI Studio.
+- `gemini-2.5-flash` is deprecated, and `gemini-2.5-flash-lite` returns 404 for new users. Answers and summaries use `gemini-3.5-flash-lite`, with `gemini-3.1-flash-lite` as the fallback (shutdown May 7, 2027). Both are free of charge on the free tier. Each model has its own free quota, so the fallback keeps answers working when the first model is busy or out of quota. `gemini-3.8-flash` was used first, but its free tier allows only 20 requests per day, which a short test session used up. Limits are per project, not per key, and daily quotas reset at midnight Pacific time. Both models can be changed with `GEMINI_ANSWER_MODEL` and `GEMINI_FALLBACK_MODEL`.
+- Gemini 3.5 and later ignore `temperature`, and Google says later models will reject it, so no sampling parameters are sent.
 - Render's free tier sleeps after about 15 minutes idle; first request takes 30 to 60 seconds.
 - The web app and API are on different domains, so auth uses a bearer JWT in localStorage instead of cookies. Trade-off: exposed if the site has an XSS bug.
 
@@ -114,13 +115,15 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Prompt.** Numbered sources with document name, version and page. The model must answer only from them, cite as `[n]`, treat source text as data rather than instructions, point out when sources disagree, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources. An answer that cites no valid source becomes the not-found reply. Each source sits in a `<source>` block, and a closing tag inside a source is escaped.
 
-**Embedding limits.** Batches of up to 100 texts, retry with backoff on 429 and 503, and a cap of 1000 chunks per document to protect the free-tier quota.
+**Embedding limits.** Batches of up to 100 texts, retry with backoff on a per-minute 429 and on 503, and a cap of 1000 chunks per document to protect the free-tier quota.
+
+**Gemini calls.** Each call has a 30-second timeout (`GEMINI_TIMEOUT_MS`). Per-minute 429s and 503s are retried on the same model. A daily quota is never retried, because it cannot clear before the reset. Answers get two attempts per model and summaries one. A quota, overload or timeout on the answer model moves to the fallback model. Other errors, such as a 400, do not. Every attempt is logged with the model, the kind of failure and Google's message.
 
 **Deployment.** Monorepo. Render builds from root dir `api` (`npm ci && npm run build`, `npm start`, health check `/health`). Vercel builds from root dir `web`. Both redeploy on push to `main`. `app.set('trust proxy', 1)` so rate limits see real client IPs behind Render's proxy.
 
 **Follow-ups.** The client sends the last 6 messages. The search query is the previous user question plus the current one. History is also passed to the LLM for context.
 
-**Summaries.** One call to `gemini-3.8-flash` in JSON mode, on the first 15,000 characters of the document. It returns `{ summary, questions[3] }`. A JSON schema is sent with the request, and the reply is checked before it is stored. The call runs after embedding and before the transaction, so a replaced document gets a new summary. If the call fails or the reply has the wrong shape, the document is saved without one. Only the error code is logged.
+**Summaries.** One call to the answer model (then the fallback) in JSON mode, on the first 15,000 characters of the document. It returns `{ summary, questions[3] }`. A JSON schema is sent with the request, and the reply is checked before it is stored. The call runs after embedding and before the transaction, so a replaced document gets a new summary. If the call fails or the reply has the wrong shape, the document is saved without one. Only the error code is logged.
 
 **Gemini module.** All Gemini calls go through `lib/gemini.ts` (`embed`, `generateAnswer`, `summarize`) so tests can replace it with a fake.
 
@@ -144,8 +147,10 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 | Unsupported extension, or the MIME type or content disagrees with it | 415 |
 | File over 10 MB, or more than 1000 chunks | 413 |
 | No extractable text, or the file cannot be read | 422 |
-| Gemini 429 after retries | 503 "AI is rate limited. Try again shortly." |
+| Gemini daily quota used up on every model | 503 "The daily AI limit is used up. It resets at midnight Pacific time." |
+| Gemini per-minute 429 after retries | 503 "AI is rate limited. Try again shortly." |
 | Gemini 503 (model overloaded) after retries | 503 "The AI service is busy. Try again shortly." |
+| No Gemini reply within the timeout | 503 "The AI service took too long to reply. Try again shortly." |
 | AI not configured (no key) | 503 "The AI service is not configured on this server." |
 | Not owner | 404 |
 | Unexpected | 500 generic message, no document content in logs |

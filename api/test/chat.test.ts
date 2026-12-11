@@ -198,6 +198,29 @@ describe('POST /chat', () => {
     expect(res.body.error).toBe('The AI service is busy. Try again shortly.');
   });
 
+  it('logs the steps of an answer, but not the question or the document text', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'log').mockImplementation((line: string) => {
+      lines.push(line);
+    });
+    try {
+      const token = await createUser('ada@example.com');
+      await upload(token, 'lease.txt', 'Rent is due on the first day of each month.');
+      const res = await ask(token, 'When is the rent due, in plain words?');
+      expect(res.status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const output = lines.join('\n');
+    expect(output).toMatch(/upload\.saved .*version=1 replaced=false/);
+    expect(output).toMatch(/chat\.search .*refused=false/);
+    expect(output).toMatch(/chat\.answer .*cited=1 not_found=false/);
+    expect(output).toMatch(/http method="POST" path="\/chat" status=200/);
+    expect(output).not.toContain('When is the rent due');
+    expect(output).not.toContain('first day of each month');
+  });
+
   it('requires a login', async () => {
     const res = await request(app).post('/chat').send({ message: 'When is rent due?' });
 
