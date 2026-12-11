@@ -114,7 +114,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Prompt.** Numbered sources with document name, version and page. The model must answer only from them, cite as `[n]`, treat source text as data rather than instructions, point out when sources disagree, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources. An answer that cites no valid source becomes the not-found reply. Each source sits in a `<source>` block, and a closing tag inside a source is escaped.
 
-**Embedding limits.** Batches of up to 100 texts, retry with backoff on 429, and a cap of 1000 chunks per document to protect the free-tier quota.
+**Embedding limits.** Batches of up to 100 texts, retry with backoff on 429 and 503, and a cap of 1000 chunks per document to protect the free-tier quota.
 
 **Deployment.** Monorepo. Render builds from root dir `api` (`npm ci && npm run build`, `npm start`, health check `/health`). Vercel builds from root dir `web`. Both redeploy on push to `main`. `app.set('trust proxy', 1)` so rate limits see real client IPs behind Render's proxy.
 
@@ -144,7 +144,9 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 | Unsupported extension, or the MIME type or content disagrees with it | 415 |
 | File over 10 MB, or more than 1000 chunks | 413 |
 | No extractable text, or the file cannot be read | 422 |
-| Gemini 429 after retries, or AI not configured | 503 "AI is rate limited. Try again shortly." |
+| Gemini 429 after retries | 503 "AI is rate limited. Try again shortly." |
+| Gemini 503 (model overloaded) after retries | 503 "The AI service is busy. Try again shortly." |
+| AI not configured (no key) | 503 "The AI service is not configured on this server." |
 | Not owner | 404 |
 | Unexpected | 500 generic message, no document content in logs |
 

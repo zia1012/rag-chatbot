@@ -4,6 +4,7 @@ import { app } from '../src/app.js';
 import { pool, runSchema } from '../src/db.js';
 import { signToken } from '../src/lib/auth.js';
 import { embed, generateAnswer } from '../src/lib/gemini.js';
+import { AppError } from '../src/lib/errors.js';
 import { NOT_FOUND } from '../src/lib/prompt.js';
 
 // Fake embeddings. Text about rent points one way and everything else points the other way, so the similarity
@@ -184,6 +185,17 @@ describe('POST /chat', () => {
     const res = await ask(token, '   ');
 
     expect(res.status).toBe(400);
+  });
+
+  it('tells the user when the model is busy', async () => {
+    vi.mocked(generateAnswer).mockRejectedValueOnce(new AppError(503, 'The AI service is busy. Try again shortly.'));
+    const token = await createUser('ada@example.com');
+    await upload(token, 'lease.txt', 'Rent is due on the first day of each month.');
+
+    const res = await ask(token, 'When is rent due?');
+
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe('The AI service is busy. Try again shortly.');
   });
 
   it('requires a login', async () => {

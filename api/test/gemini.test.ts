@@ -13,7 +13,9 @@ vi.mock('@google/genai', () => ({
   },
 }));
 
-const rateLimited = () => Object.assign(new Error('Too many requests'), { status: 429 });
+const withStatus = (message: string, status: number) => Object.assign(new Error(message), { status });
+const rateLimited = () => withStatus('Too many requests', 429);
+const busy = () => withStatus('This model is currently experiencing high demand', 503);
 
 describe('embed', () => {
   beforeEach(() => {
@@ -58,11 +60,30 @@ describe('embed', () => {
     await assertion;
     expect(embedContent).toHaveBeenCalledTimes(4);
   });
+
+  it('retries a busy model (HTTP 503) and then tells the user to try again', async () => {
+    vi.useFakeTimers();
+    embedContent.mockRejectedValue(busy());
+
+    const pending = embed(['hello'], 'RETRIEVAL_QUERY');
+    const assertion = expect(pending).rejects.toMatchObject({
+      status: 503,
+      message: 'The AI service is busy. Try again shortly.',
+    });
+    await vi.runAllTimersAsync();
+
+    await assertion;
+    expect(embedContent).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('summarize', () => {
   beforeEach(() => {
     generateContent.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('asks for JSON, sends only the first 15,000 characters, and keeps three questions', async () => {
@@ -77,6 +98,18 @@ describe('summarize', () => {
     const [params] = generateContent.mock.calls[0];
     expect(params.config.responseMimeType).toBe('application/json');
     expect(params.contents).not.toContain('Z');
+  });
+
+  it('retries a busy model once and then gives up, because a summary is optional', async () => {
+    vi.useFakeTimers();
+    generateContent.mockRejectedValue(busy());
+
+    const pending = summarize('Some text.');
+    const assertion = expect(pending).rejects.toMatchObject({ status: 503 });
+    await vi.runAllTimersAsync();
+
+    await assertion;
+    expect(generateContent).toHaveBeenCalledTimes(2);
   });
 
   it('rejects a reply with fewer than three questions', async () => {
@@ -104,10 +137,24 @@ describe('withRetry', () => {
     expect(call).toHaveBeenCalledTimes(3);
   });
 
-  it('does not retry errors that are not rate limits', async () => {
+  it('retries busy-model calls (HTTP 503) until one succeeds', async () => {
+    const call = vi.fn().mockRejectedValueOnce(busy()).mockResolvedValue('ok');
+
+    await expect(withRetry(call, { attempts: 4, baseDelayMs: 1 })).resolves.toBe('ok');
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry errors that are not rate limits or busy-model errors', async () => {
     const call = vi.fn().mockRejectedValue(new Error('boom'));
 
     await expect(withRetry(call, { attempts: 4, baseDelayMs: 1 })).rejects.toThrow('boom');
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry other HTTP errors such as 400', async () => {
+    const call = vi.fn().mockRejectedValue(withStatus('Bad request', 400));
+
+    await expect(withRetry(call, { attempts: 4, baseDelayMs: 1 })).rejects.toThrow('Bad request');
     expect(call).toHaveBeenCalledTimes(1);
   });
 });
