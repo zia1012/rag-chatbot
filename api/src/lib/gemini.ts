@@ -1,6 +1,8 @@
 import { GoogleGenAI } from '@google/genai';
 import { AppError } from './errors.js';
 
+// gemini-2.5-flash is deprecated, so the answer model is named in full. It has a free tier.
+const ANSWER_MODEL = 'gemini-3.8-flash';
 const EMBEDDING_MODEL = 'gemini-embedding-001';
 const EMBEDDING_DIMENSIONS = 768;
 // Texts per request. Longer lists are split into several requests.
@@ -43,6 +45,18 @@ export async function embed(texts: string[], task: EmbedTask): Promise<number[][
     throw new Error(`Expected ${texts.length} embeddings, got ${vectors.length}`);
   }
   return vectors;
+}
+
+// Writes an answer from the rules in the system instruction and the numbered sources in the prompt.
+export async function generateAnswer(systemInstruction: string, prompt: string): Promise<string> {
+  const response = await callWithRetry(() =>
+    gemini().models.generateContent({
+      model: ANSWER_MODEL,
+      contents: prompt,
+      config: { systemInstruction, temperature: 0.2 },
+    }),
+  );
+  return response.text ?? '';
 }
 
 function normalize(values: number[]): number[] {

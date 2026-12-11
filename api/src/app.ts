@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { pool } from './db.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { authRouter } from './routes/auth.js';
+import { chatRouter } from './routes/chat.js';
 import { documentsRouter } from './routes/documents.js';
 
 export const app = express();
@@ -27,5 +28,6 @@ app.get('/health', async (_req, res) => {
 
 app.use('/auth', authRouter);
 app.use('/documents', documentsRouter);
+app.use('/chat', chatRouter);
 
 app.use(errorHandler);
