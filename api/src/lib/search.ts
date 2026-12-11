@@ -68,9 +68,17 @@ const TEXT_SQL = `
   SELECT c.id, c.page, c.content, d.name AS "docName", d.version
     FROM chunks c
     JOIN documents d ON d.id = c.document_id
-   WHERE c.user_id = $2 AND c.tsv @@ websearch_to_tsquery('english', $1)
-   ORDER BY ts_rank(c.tsv, websearch_to_tsquery('english', $1)) DESC
+   WHERE c.user_id = $2 AND c.tsv @@ to_tsquery('english', $1)
+   ORDER BY ts_rank(c.tsv, to_tsquery('english', $1)) DESC
    LIMIT ${CANDIDATES}`;
+
+// Each word of the question counts on its own, joined with OR, so a chunk matches when it has any of them. Words that
+// are stop words, such as "the", are dropped by the database. websearch_to_tsquery would join the words with AND,
+// so a chunk would need every word, and a natural question almost never matches that way.
+export function anyWordQuery(question: string): string | null {
+  const words = question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '');
+  return words.length > 0 ? words.join(' | ') : null;
+}
 
 // Vector search and keyword search, both limited to the user, merged with RRF. Costs one embedding call.
 export async function hybridSearch(userId: string, query: string): Promise<SearchResult> {
@@ -83,7 +91,9 @@ export async function hybridSearch(userId: string, query: string): Promise<Searc
     // Iterative scan keeps reading the index until it has enough matches.
     await client.query("SET LOCAL hnsw.iterative_scan = 'strict_order'");
     const vector = await client.query<VectorHit>(VECTOR_SQL, [`[${queryVector.join(',')}]`, userId]);
-    const text = await client.query<SearchHit>(TEXT_SQL, [query, userId]);
+    const keywords = anyWordQuery(query);
+    const text =
+      keywords === null ? { rows: [] as SearchHit[] } : await client.query<SearchHit>(TEXT_SQL, [keywords, userId]);
     await client.query('COMMIT');
 
     return {

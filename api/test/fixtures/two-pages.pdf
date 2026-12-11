@@ -3,28 +3,54 @@
 << /Type /Catalog /Pages 2 0 R >>
 endobj
 2 0 obj
-<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
 endobj
 4 0 obj
-<< /Length 51 >>
-stream
-BT /F1 18 Tf 72 720 Td (Page one says alpha.) Tj ET
-endstream
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
 endobj
 5 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>
-endobj
-6 0 obj
-<< /Length 50 >>
+<< /Length 333 >>
 stream
-BT /F1 18 Tf 72 720 Td (Page two says beta.) Tj ET
+BT
+/F1 12 Tf
+14 TL
+72 720 Td
+(Lease summary for flat 4B.) Tj
+T*
+(The tenant pays rent of 1200 dollars on the first day of each month.) Tj
+T*
+(The deposit is one month of rent and is held by the landlord.) Tj
+T*
+(Repairs inside the flat are the tenant's job unless the landlord agrees otherwise.) Tj
+T*
+(Page one says alpha.) Tj
+T*
+ET
 endstream
 endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
 7 0 obj
-<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+<< /Length 247 >>
+stream
+BT
+/F1 12 Tf
+14 TL
+72 720 Td
+(Termination and notice.) Tj
+T*
+(Either party may end the agreement with two months written notice.) Tj
+T*
+(Late payments incur a fee of 5 percent after the fifth day of the month.) Tj
+T*
+(Page two says beta.) Tj
+T*
+ET
+endstream
 endobj
 xref
 0 8
@@ -32,12 +58,12 @@ xref
 0000000009 00000 n 
 0000000058 00000 n 
 0000000121 00000 n 
-0000000247 00000 n 
-0000000348 00000 n 
-0000000474 00000 n 
-0000000574 00000 n 
+0000000191 00000 n 
+0000000317 00000 n 
+0000000701 00000 n 
+0000000827 00000 n 
 trailer
 << /Size 8 /Root 1 0 R >>
 startxref
-644
+1125
 %%EOF

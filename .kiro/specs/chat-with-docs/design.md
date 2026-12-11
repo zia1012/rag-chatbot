@@ -110,7 +110,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Delete.** `DELETE FROM documents WHERE id = $1 AND user_id = $2`. Cascade removes chunks. No files to clean up.
 
-**Hybrid search.** Two queries filtered by user: vector top 20 by cosine distance, and full-text top 20 using `websearch_to_tsquery`. Merge in TypeScript with RRF: `score = Σ 1 / (60 + rank)`. Keep the top 6. The vector query runs with `hnsw.iterative_scan = strict_order`. Without it, the approximate index can stop before it reaches this user's chunks, because the user filter is applied after the index search.
+**Hybrid search.** Two queries filtered by user: vector top 20 by cosine distance, and full-text top 20, where a chunk matches any word of the question (`to_tsquery` joined with OR). `websearch_to_tsquery` would join the words with AND, so a chunk would need every word. Merge in TypeScript with RRF: `score = Σ 1 / (60 + rank)`. Keep the top 6. The vector query runs with `hnsw.iterative_scan = strict_order`. Without it, the approximate index can stop before it reaches this user's chunks, because the user filter is applied after the index search.
 
 **Not-found gate.** If full-text returned nothing and the best vector similarity is below a threshold (start at 0.5, tune in Task 7), return the not-found reply without calling the LLM.
 
@@ -150,7 +150,7 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 |---|---|
 | Unsupported extension, or the MIME type or content disagrees with it | 415 |
 | File over 10 MB, or more than 100 chunks | 413 |
-| No extractable text, or the file cannot be read | 422 |
+| No extractable text, a PDF that averages under 100 characters a page, or a file that cannot be read | 422 |
 | Gemini daily quota used up on every model | 503 "The daily AI limit is used up. It resets at midnight Pacific time." |
 | Gemini per-minute 429 after retries | 503 "AI is rate limited. Try again shortly." |
 | Gemini 503 (model overloaded) after retries | 503 "The AI service is busy. Try again shortly." |

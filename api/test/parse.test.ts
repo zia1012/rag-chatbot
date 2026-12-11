@@ -73,6 +73,10 @@ describe('parseDocument', () => {
     await expectAppError(parseDocument(Buffer.from('   \n  '), 'txt'), 422, /no extractable text/);
   });
 
+  it('rejects a PDF with almost no selectable text, such as a scanned card', async () => {
+    await expectAppError(parseDocument(fixture('scan-like.pdf'), 'pdf'), 422, /almost no selectable text/);
+  });
+
   it('rejects a corrupt PDF with a readable message', async () => {
     await expectAppError(parseDocument(Buffer.from('%PDF-1.4 garbage'), 'pdf'), 422, /could not be read|no extractable text/);
   });

@@ -221,6 +221,17 @@ describe('POST /chat', () => {
     expect(output).not.toContain('first day of each month');
   });
 
+  it('answers a question that shares only one word with the documents', async () => {
+    const token = await createUser('ada@example.com');
+    await upload(token, 'lease.txt', 'Rent is due on the first day of each month.');
+
+    // No word of the question is "rent", so the fake embeddings are far apart. Only "due" matches the text.
+    const res = await ask(token, 'Who collects the payment, and when is it due?');
+
+    expect(res.status).toBe(200);
+    expect(generateAnswer).toHaveBeenCalledTimes(1);
+  });
+
   it('requires a login', async () => {
     const res = await request(app).post('/chat').send({ message: 'When is rent due?' });
 

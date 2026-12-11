@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followUpQuery, isNotFound, rrfMerge, SIMILARITY_THRESHOLD } from '../src/lib/search.js';
+import { anyWordQuery, followUpQuery, isNotFound, rrfMerge, SIMILARITY_THRESHOLD } from '../src/lib/search.js';
 
 const item = (id: string) => ({ id });
 
@@ -37,6 +37,15 @@ describe('isNotFound', () => {
 
   it('never refuses when a chunk shares a word, however weak the match in meaning', () => {
     expect(isNotFound(1, 0)).toBe(false);
+  });
+});
+
+describe('anyWordQuery', () => {
+  it('joins the words of a question with OR, so one shared word is enough', () => {
+    expect(anyWordQuery('Who pays the rent, and when?')).toBe('who | pays | the | rent | and | when');
+  });
+  it('has no query when the question has no words', () => {
+    expect(anyWordQuery('?! ...')).toBeNull();
   });
 });
 

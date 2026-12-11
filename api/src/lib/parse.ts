@@ -52,11 +52,22 @@ export function detectFileType(name: string, mimeType: string, content: Buffer):
   return extension;
 }
 
-// Returns the text of each page. Throws AppError when the file cannot be read or has no text, such as a scanned PDF.
+// A PDF page with a real text layer has hundreds of characters. A scanned page has almost none. A PDF that averages
+// fewer characters than this per page is treated as a scan, because the few words it has cannot answer questions.
+const MIN_PDF_CHARS_PER_PAGE = 100;
+
+// Returns the text of each page. Throws AppError when the file cannot be read or has too little text to answer from.
 export async function parseDocument(content: Buffer, fileType: FileType): Promise<PageText[]> {
   const pages = await readPages(content, fileType);
-  if (pages.every((page) => page.text.trim() === '')) {
+  const characters = pages.reduce((total, page) => total + page.text.trim().length, 0);
+  if (characters === 0) {
     throw new AppError(422, 'This file has no extractable text. Scanned PDFs are not supported yet.');
+  }
+  if (fileType === 'pdf' && characters < MIN_PDF_CHARS_PER_PAGE * pages.length) {
+    throw new AppError(
+      422,
+      'This PDF has almost no selectable text. It is probably a scan or an image, and the app does not read images. Upload a PDF whose text you can select.',
+    );
   }
   return pages;
 }

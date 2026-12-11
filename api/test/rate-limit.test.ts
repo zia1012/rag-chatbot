@@ -13,6 +13,8 @@ afterAll(async () => {
 });
 
 describe('auth rate limit', () => {
+  // Every attempt runs bcrypt, about 90 ms each on this machine. Under a full test run the 20 attempts take longer
+  // than the default 5 second timeout, so this test gets more time. The test is about the limit, not the speed.
   it('blocks login attempts once the limit is reached', async () => {
     const attempt = () =>
       request(app).post('/auth/login').send({ email: 'nobody@example.com', password: 'wrong-password' });
@@ -24,5 +26,5 @@ describe('auth rate limit', () => {
     const blocked = await attempt();
     expect(blocked.status).toBe(429);
     expect(blocked.body.error).toMatch(/Too many attempts/);
-  });
+  }, 30_000);
 });
