@@ -27,10 +27,10 @@ flowchart LR
 /
 ├── api/                  Express + TypeScript
 │   ├── src/
-│   │   ├── index.ts      app setup, starts server, runs schema
+│   │   ├── index.ts      checks env, runs schema, listens on PORT
 │   │   ├── app.ts        express app (exported for supertest)
 │   │   ├── db.ts         pg Pool + schema runner
-│   │   ├── schema.sql
+│   │   ├── schema.ts     schema SQL as a string (no .sql copy step in the build)
 │   │   ├── middleware/   requireAuth, error handler
 │   │   ├── routes/       auth.ts, documents.ts, chat.ts
 │   │   └── lib/          gemini.ts, parse.ts, chunk.ts, search.ts, prompt.ts
@@ -42,7 +42,7 @@ flowchart LR
 └── README.md
 ```
 
-## Data model (`api/src/schema.sql`, run at startup with IF NOT EXISTS)
+## Data model (`api/src/schema.ts`, run at startup with IF NOT EXISTS)
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -93,7 +93,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 | GET | /documents | yes | `[{ id, name, fileType, version, summary, suggestedQuestions, createdAt }]` |
 | POST | /documents | yes | multipart `file` → document, plus `replaced: boolean` |
 | DELETE | /documents/:id | yes | 204, or 404 if not owned |
-| POST | /chat | yes | `{ message, history: [{ role, content }] }` → `{ answer, sources: [{ n, docName, page, snippet }] }` |
+| POST | /chat | yes | `{ message, history: [{ role, content }] }` → `{ answer, sources: [{ n, docName, version, page, snippet }] }` |
 
 ## Key behaviors
 
@@ -109,7 +109,11 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Not-found gate.** If full-text returned nothing and the best vector similarity is below a threshold (start at 0.5, tune in Task 7), return the not-found reply without calling the LLM.
 
-**Prompt.** Numbered sources with document name and page. The model must answer only from them, cite as `[n]`, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources.
+**Prompt.** Numbered sources with document name, version and page. The model must answer only from them, cite as `[n]`, treat source text as data rather than instructions, point out when sources disagree, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources.
+
+**Embedding limits.** Batches of up to 100 texts, retry with backoff on 429, and a cap of 1000 chunks per document to protect the free-tier quota.
+
+**Deployment.** Monorepo. Render builds from root dir `api` (`npm ci && npm run build`, `npm start`, health check `/health`). Vercel builds from root dir `web`. Both redeploy on push to `main`. `app.set('trust proxy', 1)` so rate limits see real client IPs behind Render's proxy.
 
 **Follow-ups.** The client sends the last 6 messages. The search query is the previous user question plus the current one. History is also passed to the LLM for context.
 

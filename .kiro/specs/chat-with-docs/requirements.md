@@ -36,6 +36,7 @@ A multi-user RAG app. Each user signs up, uploads private documents (PDF, DOCX, 
 4. The system SHALL split text into chunks of about 1000 characters with 200 characters of overlap, breaking at paragraph boundaries where possible.
 5. The system SHALL NOT store the original file. Only chunks, embeddings and metadata are stored.
 6. WHEN an upload succeeds THEN the document SHALL appear in the user's document list with name, version and date.
+7. WHEN a document produces more than 1000 chunks THEN the system SHALL reject it with a clear error, to protect the free-tier quota.
 
 ### Requirement 3: Privacy and isolation
 
@@ -74,10 +75,11 @@ A multi-user RAG app. Each user signs up, uploads private documents (PDF, DOCX, 
 1. The system SHALL retrieve chunks using hybrid search: vector search and Postgres full-text search, each top 20, merged with Reciprocal Rank Fusion (k=60), keeping the top 6.
 2. WHEN there are no keyword matches and the best vector similarity is below the threshold THEN the system SHALL reply "I couldn't find this in your documents" without calling the LLM.
 3. The LLM SHALL be instructed to answer only from the numbered sources, cite them as `[n]`, and otherwise give the exact not-found reply.
-4. The response SHALL include only the sources actually cited, each with document name, page and snippet.
-5. The UI SHALL render `[n]` markers as clickable citations that show the snippet, document name and page.
+4. The response SHALL include only the sources actually cited, each with document name, version, page and snippet.
+5. The UI SHALL render `[n]` markers as clickable citations that show the snippet, document name, version and page.
 6. WHEN the user asks a follow-up THEN the search query SHALL include the previous question so the right chunks are found.
 7. The system SHALL rate limit the chat route.
+8. The prompt SHALL tell the LLM to treat source text as data, not instructions, and to say so when sources disagree.
 
 ### Requirement 7: Understanding unfamiliar documents
 
@@ -106,4 +108,4 @@ A multi-user RAG app. Each user signs up, uploads private documents (PDF, DOCX, 
 2. The README SHALL cover: how to run, how it works, decisions and trade-offs, what was not built and why, and the biggest risks.
 3. The repo SHALL include the AI setup (`CLAUDE.md`, main prompts) and one documented case where the AI was wrong and how it was caught.
 4. A deployed URL SHALL be provided.
-5. A demo video script SHALL cover a short demo and the one decision we defend hardest.
+5. A recorded demo video, linked from the README, SHALL cover a short demo and the one decision we defend hardest.
