@@ -112,7 +112,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Hybrid search.** Two queries filtered by user: vector top 20 by cosine distance, and full-text top 20, where a chunk matches any word of the question (`to_tsquery` joined with OR). `websearch_to_tsquery` would join the words with AND, so a chunk would need every word. Merge in TypeScript with RRF: `score = Σ 1 / (60 + rank)`. Keep the top 6. The vector query runs with `hnsw.iterative_scan = strict_order`. Without it, the approximate index can stop before it reaches this user's chunks, because the user filter is applied after the index search.
 
-**Not-found gate.** If full-text returned nothing and the best vector similarity is below a threshold (start at 0.5, tune in Task 7), return the not-found reply without calling the LLM.
+**Not-found gate.** If full-text returned nothing and the best vector similarity is below a threshold (0.56, measured in Task 7.4), return the not-found reply without calling the LLM.
 
 **Prompt.** Numbered sources with document name, version and page. The model must answer only from them, cite as `[n]`, treat source text as data rather than instructions, point out when sources disagree, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources. An answer that cites no valid source becomes the not-found reply. Each source sits in a `<source>` block, and a closing tag inside a source is escaped.
 
@@ -179,7 +179,7 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 - Scanned pages are read with OCR (Tesseract, English) on this server, so the picture never leaves the server. The text then goes to Gemini, as all text does. A file with more than 5 scanned pages is refused, because OCR takes a few seconds a page.
 - Chat rate limit: 30 questions per IP per 10 minutes. Each question uses one embedding call and at most one answer call.
 - Citations show the whole chunk (up to 1000 characters), so a reader can check each claim.
-- The 0.5 similarity threshold is a starting value. It has not been checked against live embeddings, so a paraphrase with no shared words could be refused if its similarity falls below 0.5.
+- The 0.56 similarity threshold was measured on a small sample: 2 documents and 43 questions. With no keyword hits, answerable questions scored 0.592–0.701 and unrelated general questions 0.461–0.534. A near-topic question can still pass (one legal question scored 0.601), and any shared word skips the threshold. Other documents may need a different value.
 - Documents are capped at 100 chunks, about 50,000 to 80,000 characters of text, depending on paragraph length. A longer PDF must be split before upload. The cap keeps each upload within the free embedding limit of 100 texts a minute.
 - Each upload makes one more model call for the summary. The upload takes a few seconds longer, and the call counts against the free daily quota.
 - No saved chat history, no sharing, no streaming.

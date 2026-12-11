@@ -22,7 +22,7 @@ About three minutes. Record it on the deployed link, so the video shows the real
 | 1:50 | Upload the second copy of `lease.pdf`. Ask the rent question again. | The notice reads "Replaced lease.pdf: v1 → v2." "The answer now uses the new version." |
 | 2:15 | Delete the document, then show the empty list | "Delete removes the document and its vectors. Later answers cannot use it." |
 | 2:30 | The chat, or the README | "I chose refusal over guessing, with a citation on every answer. A wrong answer in a real decision costs more than no answer, and the reader can check each citation." |
-| 2:50 | The README's risks section | "The price: some correct answers are refused when the words and the meaning do not match closely enough. The threshold is not tuned yet, and the README says so. The free limits and the data use are listed there too." |
+| 2:50 | The README's risks section | "The price: some correct answers are refused when the words and the meaning do not match closely enough. The threshold was tuned on only two documents, and the README says so. The free limits and the data use are listed there too." |
 
 ## Points to defend if asked
 

@@ -96,7 +96,7 @@ The original file is never stored.
 
 1. The question is turned into a vector. A follow-up also searches with the question before it, so "and the deposit?" finds the right passage.
 2. The app searches the user's chunks two ways: by meaning (vector similarity, top 20) and by words (Postgres full-text search, top 20). The two lists are merged with Reciprocal Rank Fusion, and the top 6 go to the model.
-3. If no chunk shares a word with the question and the closest chunk is below a similarity of 0.5, the reply is "I couldn't find this in your documents." The answer model is not called. The 0.5 value has not been tested on real documents yet.
+3. If no chunk shares a word with the question and the closest chunk is below a similarity of 0.56, the reply is "I couldn't find this in your documents." The answer model is not called. The 0.56 value comes from a small test, described under [Risks](#risks).
 4. Otherwise, the answer model gets the numbered passages and must cite them as `[n]`. The API keeps only citations that match a passage. An answer with no valid citation becomes the not-found reply.
 5. Each citation opens its passage, with the document name, version and page.
 
@@ -178,7 +178,7 @@ Billing on the Google project raises these quotas. The app is built for the free
 - **Data use on the free tier.** Google may use what you upload and ask on the free tier to improve its products. Do not upload confidential documents to a free deployment.
 - **Shared free quotas.** Everyone who uses the app shares the project's free quotas, listed under [Limits](#limits). When a quota runs out, uploads and questions fail with a clear message until it resets.
 - **Cold starts.** The free API host sleeps when idle. The first load can take up to a minute, and the app shows a waking message.
-- **Unverified cutoff.** The 0.5 similarity cutoff has not been tested on real documents. A paraphrase with no shared words can be refused, and an unrelated question can reach the model.
+- **Cutoff tuned on a small sample.** The 0.56 similarity cutoff was measured on 2 documents (a 12-page fictional court pleading and a short lease DOCX) and 43 questions. Questions answered by the documents that shared no word with them scored 0.592 to 0.701. Unrelated general questions scored 0.461 to 0.534, so 0.56 refuses all 18 of them, where the old 0.5 let 8 through. Other documents may score differently. Two gaps remain. A legal question the documents do not answer scored 0.601 and passes. A question that shares any word with a document skips the cutoff: "science fiction" matches the word "FICTIONAL" in the pleading's page headers. In both cases the answer model must still cite a passage, or the reply is the not-found message.
 - **Prompt injection.** A document can contain instructions aimed at the model. Passages are marked as data, and the rules tell the model to ignore instructions inside them. That lowers the risk but does not remove it.
 - **OCR mistakes.** OCR reads printed English well, but photos, glare and handwriting can produce wrong words. Check the citation before relying on an answer.
 - **Token in localStorage.** A cross-site scripting bug would expose the login token.

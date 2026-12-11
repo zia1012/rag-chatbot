@@ -3,8 +3,9 @@ import { embed } from './gemini.js';
 import type { Turn } from './prompt.js';
 
 // A question is refused without calling the model when no chunk shares a word with it and the closest chunk is
-// not similar enough. 0.5 is a starting point to tune on real documents in Task 7.
-export const SIMILARITY_THRESHOLD = 0.5;
+// not similar enough. 0.56 was measured with gemini-embedding-001 on 2 documents and 43 questions: questions answered
+// by the documents scored 0.592 or more, unrelated general questions 0.534 or less. Recheck with more documents.
+export const SIMILARITY_THRESHOLD = 0.56;
 
 const CANDIDATES = 20; // results taken from each search method before merging
 const RESULTS = 6; // chunks sent to the model
