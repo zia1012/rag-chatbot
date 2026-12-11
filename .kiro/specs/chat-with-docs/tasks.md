@@ -95,11 +95,15 @@ Commit and push after each task (or more often) so the history shows how the pro
     - Not built and why: OCR for scanned PDFs, table-structure extraction, saved chat history, sharing, streaming, account deletion
     - Risks: Gemini free tier may use data to improve Google's products, tables lose structure, prompt injection inside uploaded documents, free-tier rate limits and cold start, token in localStorage exposed by XSS
     - _Requirements: 9.2, 9.4_
-  - [ ] 8.2 AI setup section: `CLAUDE.md`, the Kiro spec in `.kiro/specs/`, main prompts, and one real case from `AI_NOTES.md` where the AI was wrong and how we caught it
+    - Written in `README.md`. The deployed URL and the cold-start note are added after the deployment task (1.5).
+  - [x] 8.2 AI setup section: `CLAUDE.md`, the Kiro spec in `.kiro/specs/`, main prompts, and one real case from `AI_NOTES.md` where the AI was wrong and how we caught it
     - _Requirements: 9.3_
+    - Done in the README's AI setup section. It links `CLAUDE.md`, the spec, the prompts and the case in `AI_NOTES.md`.
   - [ ] 8.3 Write the demo video script, record the video (short demo, then defend "refuse rather than guess, with mandatory citations"), and link it in the README
     - _Requirements: 9.5_
-  - [ ] 8.4 Check commit history and that no secrets are in the repo or its history (`git log -p | Select-String` for key patterns)
+    - The script is written in `docs/demo-script.md`. Recording and the video link are pending.
+  - [x] 8.4 Check commit history and that no secrets are in the repo or its history (`git log -p | Select-String` for key patterns)
     - _Requirements: 9.1_
+    - Done. All 29 commits were scanned with `git log --all -G`. No Gemini key, JWT secret, private key or `.env` file was ever committed. The only database URLs with passwords are the local Docker defaults and a placeholder in a test.
   - [ ] 8.5 Final check from a fresh browser: follow the README, sign up, upload, ask, replace, delete. Then send the repo link, deployed URL and video link
   - Demo: a reviewer can follow the README from start to finish
