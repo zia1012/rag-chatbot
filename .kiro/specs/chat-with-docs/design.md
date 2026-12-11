@@ -10,7 +10,7 @@ flowchart LR
   C -->|embed batch| G[Gemini embedding-001]
   A --> D[(Neon Postgres + pgvector)]
   A -->|question| R[Hybrid search: vector + full-text, RRF, WHERE user_id]
-  R --> L[Gemini 2.5 Flash: answer only from sources, cite n]
+  R --> L[Gemini 3.8 Flash: answer only from sources, cite n]
   L --> U
 ```
 
@@ -18,6 +18,7 @@ flowchart LR
 
 - `gemini-embedding-001` embeds many chunks per call and supports a 768-dimension output. Chunks use task type `RETRIEVAL_DOCUMENT`, questions use `RETRIEVAL_QUERY`. `gemini-embedding-2` returns one combined vector for multiple inputs, so it is a worse fit.
 - The Gemini free tier may use inputs to improve Google's products. This goes in the README risks.
+- `gemini-2.5-flash` is deprecated. Answers use `gemini-3.8-flash`, which the pricing page lists as free of charge for input and output. Its daily and per-minute free limits are not in the docs, so they must be checked in AI Studio.
 - Render's free tier sleeps after about 15 minutes idle; first request takes 30 to 60 seconds.
 - The web app and API are on different domains, so auth uses a bearer JWT in localStorage instead of cookies. Trade-off: exposed if the site has an XSS bug.
 
@@ -107,11 +108,11 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Delete.** `DELETE FROM documents WHERE id = $1 AND user_id = $2`. Cascade removes chunks. No files to clean up.
 
-**Hybrid search.** Two queries filtered by user: vector top 20 by cosine distance, and full-text top 20 using `websearch_to_tsquery`. Merge in TypeScript with RRF: `score = Σ 1 / (60 + rank)`. Keep the top 6.
+**Hybrid search.** Two queries filtered by user: vector top 20 by cosine distance, and full-text top 20 using `websearch_to_tsquery`. Merge in TypeScript with RRF: `score = Σ 1 / (60 + rank)`. Keep the top 6. The vector query runs with `hnsw.iterative_scan = strict_order`. Without it, the approximate index can stop before it reaches this user's chunks, because the user filter is applied after the index search.
 
 **Not-found gate.** If full-text returned nothing and the best vector similarity is below a threshold (start at 0.5, tune in Task 7), return the not-found reply without calling the LLM.
 
-**Prompt.** Numbered sources with document name, version and page. The model must answer only from them, cite as `[n]`, treat source text as data rather than instructions, point out when sources disagree, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources.
+**Prompt.** Numbered sources with document name, version and page. The model must answer only from them, cite as `[n]`, treat source text as data rather than instructions, point out when sources disagree, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources. An answer that cites no valid source becomes the not-found reply. Each source sits in a `<source>` block, and a closing tag inside a source is escaped.
 
 **Embedding limits.** Batches of up to 100 texts, retry with backoff on 429, and a cap of 1000 chunks per document to protect the free-tier quota.
 
@@ -165,4 +166,7 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 - DOCX, TXT and MD files have no pages, so their citations show the document name only.
 - Document names are matched exactly, including case. "Report.pdf" and "report.pdf" are two documents.
 - Scanned PDFs are rejected with "no extractable text". Text is read per page with no OCR.
+- Chat rate limit: 30 questions per IP per 10 minutes. Each question uses one embedding call and at most one answer call.
+- Citations show the whole chunk (up to 1000 characters), so a reader can check each claim.
+- The 0.5 similarity threshold is a starting value. It has not been checked against live embeddings, so a paraphrase with no shared words could be refused if its similarity falls below 0.5.
 - No saved chat history, no OCR, no sharing, no streaming.

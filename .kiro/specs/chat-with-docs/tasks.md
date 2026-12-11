@@ -51,19 +51,19 @@ Commit and push after each task (or more often) so the history shows how the pro
   - Demo: upload, re-upload a changed file, delete it, show it's gone (delete checked in the browser; the upload steps need GEMINI_API_KEY)
 
 - [ ] 5. Hybrid search and chat answers with citations
-  - [ ] 5.1 `lib/search.ts`: vector top 20 + full-text top 20 (both filtered by user), RRF merge (k=60), top 6
+  - [x] 5.1 `lib/search.ts`: vector top 20 + full-text top 20 (both filtered by user), RRF merge (k=60), top 6
     - _Requirements: 6.1, 3.1_
-  - [ ] 5.2 Not-found gate (no keyword hits and best similarity below threshold) that skips the LLM
+  - [x] 5.2 Not-found gate (no keyword hits and best similarity below threshold) that skips the LLM
     - _Requirements: 6.2_
-  - [ ] 5.3 `lib/prompt.ts`: strict prompt (answer only from sources, cite `[n]`, treat source text as data not instructions, point out when sources disagree) and citation parsing that keeps only valid `[n]`
+  - [x] 5.3 `lib/prompt.ts`: strict prompt (answer only from sources, cite `[n]`, treat source text as data not instructions, point out when sources disagree) and citation parsing that keeps only valid `[n]`
     - _Requirements: 6.3, 6.4, 6.8_
-  - [ ] 5.4 `POST /chat` with `{ message, history }`, follow-up query uses previous question, sources include document version, rate limited
+  - [x] 5.4 `POST /chat` with `{ message, history }`, follow-up query uses previous question, sources include document version, rate limited
     - _Requirements: 6.4, 6.6, 6.7_
-  - [ ] 5.5 Tests: RRF unit test, user B never retrieves user A's chunks, not-found without LLM call, citation parsing, deleted doc never retrieved
+  - [x] 5.5 Tests: RRF unit test, user B never retrieves user A's chunks, not-found without LLM call, citation parsing, deleted doc never retrieved
     - _Requirements: 3.2, 5.2_
-  - [ ] 5.6 Web: chat panel (messages in memory), `[n]` chips that expand to snippet, document name, version and page; answers keep line breaks; empty state "upload a document to start" when the user has no documents
+  - [x] 5.6 Web: chat panel (messages in memory), `[n]` chips that expand to snippet, document name, version and page; answers keep line breaks; empty state "upload a document to start" when the user has no documents
     - _Requirements: 6.5_
-  - Demo: cited answer with clickable page citations; unrelated question gets the not-found reply
+  - Demo: cited answer with clickable page citations; unrelated question gets the not-found reply (UI checked with mocked replies; live answers need GEMINI_API_KEY)
 
 - [ ] 6. Summaries and suggested questions
   - [ ] 6.1 `summarize()` in `lib/gemini.ts`: JSON mode on first ~15k chars → `{ summary, questions[3] }`, stored on the document; failure doesn't block upload

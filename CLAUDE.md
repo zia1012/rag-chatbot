@@ -9,7 +9,7 @@ Before changing code, read the spec in `.kiro/specs/chat-with-docs/`: `requireme
 - `api/`: Express as ESM (`"type": "module"`, NodeNext). Relative imports end in `.js`.
 - `web/`: Next.js App Router with Tailwind. This Next.js version has breaking changes, so read the guides in `web/node_modules/next/dist/docs/` before writing Next.js code.
 - Postgres with pgvector: Neon in production, `docker compose up -d db` locally (port 5433). No other database or vector store.
-- Gemini only through `@google/genai`, and only from `api/src/lib/gemini.ts`. Answers and summaries use `gemini-2.5-flash`. Embeddings use `gemini-embedding-001` at 768 dimensions.
+- Gemini only through `@google/genai`, and only from `api/src/lib/gemini.ts`. Answers and summaries use `gemini-3.8-flash`. `gemini-2.5-flash` is deprecated and must not be used. Embeddings use `gemini-embedding-001` at 768 dimensions.
 
 ## Rules that must hold
 - Every query on `documents` or `chunks` filters by the caller's `user_id`. Another user's document id returns 404.
