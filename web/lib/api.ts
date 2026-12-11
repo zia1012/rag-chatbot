@@ -26,7 +26,7 @@ export function goToLogin(): void {
 // ended, so it clears the token and sends the user to /login.
 export async function apiFetch(
   path: string,
-  options: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  options: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
 ): Promise<Response> {
   if (!API_URL) throw new Error('NEXT_PUBLIC_API_URL is not set');
 

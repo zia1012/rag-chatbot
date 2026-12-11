@@ -11,6 +11,11 @@ interface Doc {
   createdAt: string;
 }
 
+interface UploadResult extends Doc {
+  replaced: boolean;
+  previousVersion: number | null;
+}
+
 const NETWORK_ERROR = 'Could not reach the server. Try again in a moment.';
 
 async function listDocuments(): Promise<Doc[]> {
@@ -23,6 +28,7 @@ export default function AppPage() {
   const [email, setEmail] = useState<string | null>(null);
   const [docs, setDocs] = useState<Doc[] | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -53,17 +59,44 @@ export default function AppPage() {
       const form = new FormData();
       form.append('file', file);
       const res = await apiFetch('/documents', { method: 'POST', body: form });
-      const body = (await res.json()) as Partial<Doc> & { error?: string };
+      const body = (await res.json()) as Partial<UploadResult> & { error?: string };
       if (!res.ok) {
         setError(body.error ?? 'Upload failed. Try again.');
         return;
       }
-      setNotice(`Added ${body.name}.`);
+      setNotice(
+        body.replaced && body.previousVersion != null
+          ? `Replaced ${body.name}: v${body.previousVersion} → v${body.version}.`
+          : `Added ${body.name}.`,
+      );
       setDocs(await listDocuments());
     } catch {
       setError(NETWORK_ERROR);
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function onDelete(doc: Doc) {
+    if (!window.confirm(`Delete "${doc.name}" permanently? Answers will no longer use its text.`)) return;
+
+    setError(null);
+    setNotice(null);
+    setDeletingId(doc.id);
+    try {
+      const res = await apiFetch(`/documents/${doc.id}`, { method: 'DELETE' });
+      if (res.status === 404) {
+        setError('That document no longer exists.');
+      } else if (!res.ok) {
+        setError('Could not delete the document. Try again.');
+      } else {
+        setNotice(`Deleted ${doc.name}.`);
+      }
+      setDocs(await listDocuments());
+    } catch {
+      setError(NETWORK_ERROR);
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -97,7 +130,9 @@ export default function AppPage() {
               className="hidden"
             />
           </label>
-          <p className="text-xs text-neutral-500">PDF, DOCX, TXT or MD, up to 10 MB.</p>
+          <p className="text-xs text-neutral-500">
+            PDF, DOCX, TXT or MD, up to 10 MB. Uploading a file with the same name replaces the old version.
+          </p>
 
           {error && (
             <p role="alert" className="text-sm text-red-600">
@@ -113,9 +148,19 @@ export default function AppPage() {
                 <p className="truncate text-sm font-medium" title={doc.name}>
                   {doc.name}
                 </p>
-                <p className="text-xs text-neutral-500">
-                  v{doc.version} · {doc.fileType.toUpperCase()} · {new Date(doc.createdAt).toLocaleDateString()}
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-neutral-500">
+                    v{doc.version} · {doc.fileType.toUpperCase()} · {new Date(doc.createdAt).toLocaleDateString()}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(doc)}
+                    disabled={deletingId === doc.id}
+                    className="text-xs text-red-600 underline disabled:opacity-50"
+                  >
+                    {deletingId === doc.id ? 'Deleting...' : 'Delete'}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
