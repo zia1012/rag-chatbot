@@ -1,0 +1,153 @@
+# Design: Chat With Your Documents
+
+## Overview
+
+```mermaid
+flowchart LR
+  U[Browser: Next.js on Vercel] -->|JWT| A[Express API on Render]
+  A -->|parse in memory| P[unpdf / mammoth / text]
+  P --> C[Chunker ~1000 chars, page-tagged]
+  C -->|embed batch| G[Gemini embedding-001]
+  A --> D[(Neon Postgres + pgvector)]
+  A -->|question| R[Hybrid search: vector + full-text, RRF, WHERE user_id]
+  R --> L[Gemini 2.5 Flash: answer only from sources, cite n]
+  L --> U
+```
+
+## Background findings
+
+- `gemini-embedding-001` embeds many chunks per call and supports a 768-dimension output. Chunks use task type `RETRIEVAL_DOCUMENT`, questions use `RETRIEVAL_QUERY`. `gemini-embedding-2` returns one combined vector for multiple inputs, so it is a worse fit.
+- The Gemini free tier may use inputs to improve Google's products. This goes in the README risks.
+- Render's free tier sleeps after about 15 minutes idle; first request takes 30 to 60 seconds.
+- The web app and API are on different domains, so auth uses a bearer JWT in localStorage instead of cookies. Trade-off: exposed if the site has an XSS bug.
+
+## Repo layout
+
+```
+/
+├── api/                  Express + TypeScript
+│   ├── src/
+│   │   ├── index.ts      app setup, starts server, runs schema
+│   │   ├── app.ts        express app (exported for supertest)
+│   │   ├── db.ts         pg Pool + schema runner
+│   │   ├── schema.sql
+│   │   ├── middleware/   requireAuth, error handler
+│   │   ├── routes/       auth.ts, documents.ts, chat.ts
+│   │   └── lib/          gemini.ts, parse.ts, chunk.ts, search.ts, prompt.ts
+│   └── test/             vitest + supertest, fixtures/
+├── web/                  Next.js (App Router) + Tailwind
+│   └── app/              login/, app/ (docs sidebar + chat)
+├── .kiro/specs/          this spec
+├── CLAUDE.md             AI rules for the project
+└── README.md
+```
+
+## Data model (`api/src/schema.sql`, run at startup with IF NOT EXISTS)
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email text UNIQUE NOT NULL,
+  password_hash text NOT NULL,
+  created_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS documents (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  name text NOT NULL,
+  file_type text NOT NULL,
+  version int NOT NULL DEFAULT 1,
+  summary text,
+  suggested_questions jsonb,
+  created_at timestamptz DEFAULT now(),
+  UNIQUE (user_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS chunks (
+  id bigserial PRIMARY KEY,
+  document_id uuid NOT NULL REFERENCES documents ON DELETE CASCADE,
+  user_id uuid NOT NULL,
+  page int,
+  chunk_index int NOT NULL,
+  content text NOT NULL,
+  embedding vector(768) NOT NULL,
+  tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
+);
+
+CREATE INDEX IF NOT EXISTS chunks_embedding_idx ON chunks USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX IF NOT EXISTS chunks_tsv_idx ON chunks USING gin (tsv);
+CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
+```
+
+## API
+
+| Method | Path | Auth | Body / Response |
+|---|---|---|---|
+| GET | /health | no | `{ api: "ok", db: "ok" }` |
+| POST | /auth/signup | no | `{ email, password }` → `{ token }` |
+| POST | /auth/login | no | `{ email, password }` → `{ token }` |
+| GET | /auth/me | yes | `{ id, email }` |
+| GET | /documents | yes | `[{ id, name, fileType, version, summary, suggestedQuestions, createdAt }]` |
+| POST | /documents | yes | multipart `file` → document, plus `replaced: boolean` |
+| DELETE | /documents/:id | yes | 204, or 404 if not owned |
+| POST | /chat | yes | `{ message, history: [{ role, content }] }` → `{ answer, sources: [{ n, docName, page, snippet }] }` |
+
+## Key behaviors
+
+**Isolation.** Every documents and chunks query includes `user_id = $currentUser`. Document routes check ownership and return 404 for other users' ids.
+
+**Upload pipeline.** multer (memory, 10 MB) → parse by type → chunk → embed in batches → summary call → transaction.
+
+**Versioning.** Parse and embed first. Then in one transaction: delete any existing document with the same `(user_id, name)` (chunks cascade), insert the new document with `version = old + 1`, insert chunks. If anything fails before the transaction, the old version is untouched.
+
+**Delete.** `DELETE FROM documents WHERE id = $1 AND user_id = $2`. Cascade removes chunks. No files to clean up.
+
+**Hybrid search.** Two queries filtered by user: vector top 20 by cosine distance, and full-text top 20 using `websearch_to_tsquery`. Merge in TypeScript with RRF: `score = Σ 1 / (60 + rank)`. Keep the top 6.
+
+**Not-found gate.** If full-text returned nothing and the best vector similarity is below a threshold (start at 0.5, tune in Task 7), return the not-found reply without calling the LLM.
+
+**Prompt.** Numbered sources with document name and page. The model must answer only from them, cite as `[n]`, and otherwise reply exactly "I couldn't find this in your documents." The API parses `[n]` markers and returns only valid cited sources.
+
+**Follow-ups.** The client sends the last 6 messages. The search query is the previous user question plus the current one. History is also passed to the LLM for context.
+
+**Summaries.** One Gemini JSON-mode call on the first ~15k characters returns `{ summary, questions[3] }`. Failure is logged (without content) and ignored.
+
+**Gemini module.** All Gemini calls go through `lib/gemini.ts` (`embed`, `generateAnswer`, `summarize`) so tests can replace it with a fake.
+
+## Libraries
+
+- API: express, cors, helmet, multer, bcryptjs, jsonwebtoken, pg, zod, @google/genai, unpdf, mammoth, express-rate-limit
+- API dev: typescript, tsx, vitest, supertest, @types/*
+- Web: next, react, tailwindcss
+
+## Environment variables
+
+- api: `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET`, `WEB_ORIGIN`, `PORT`
+- web: `NEXT_PUBLIC_API_URL`
+
+## Error handling
+
+| Case | Response |
+|---|---|
+| Unsupported type / too large | 400 / 413 with a clear message |
+| No extractable text | 422 "no extractable text" |
+| Gemini 429 | 503 "AI is rate limited, try again shortly" |
+| Not owner | 404 |
+| Unexpected | 500 generic message, no document content in logs |
+
+## Testing strategy
+
+- Unit: chunker, RRF merge, citation parsing.
+- Integration (supertest, fake Gemini, real Postgres via `DATABASE_URL_TEST`): auth, upload, isolation, replace, delete, not-found gate.
+- Manual checklist on the deployed site in Task 7.
+
+## Decisions and trade-offs (for the README)
+
+- No file storage: less private data, delete is one SQL statement. Cost: users can't re-download originals.
+- Hybrid search: finds clause numbers, codes and names that vectors miss.
+- Refuse rather than guess, with mandatory citations: the decision to defend in the demo.
+- Bearer token instead of cookies: simpler cross-domain setup, XSS exposure risk.
+- No saved chat history, no OCR, no sharing, no streaming.

@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.next/
+out/
+coverage/
+*.log
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# brief (not part of the submission)
+ViralLens_Take-Home__Chat_With_Your_Documents.pdf
+
+.DS_Store
+Thumbs.db
