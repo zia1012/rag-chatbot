@@ -76,11 +76,14 @@ Commit and push after each task (or more often) so the history shows how the pro
 - [ ] 7. Production hardening
   - [ ] 7.1 Clear errors for oversized/unsupported files, too many chunks, and Gemini 429
     - _Requirements: 2.7, 8.2, 8.3_
-  - [ ] 7.2 Web: "waking up the server" message on slow first requests
+    - Messages for unsupported files, files over 10 MB, scanned files and more than 1000 chunks are in place and tested. Open: the free embedding limit is 100 texts a minute, so a file above about 100 chunks fails with "AI is rate limited", and retrying does not help. Needs a decision on the chunk cap or pacing.
+  - [x] 7.2 Web: "waking up the server" message on slow first requests
     - _Requirements: 8.1_
-  - [ ] 7.3 Check no document content is logged; strong `JWT_SECRET` from env; API refuses to start if required env vars are missing
+  - [x] 7.3 Check no document content is logged; strong `JWT_SECRET` from env; API refuses to start if required env vars are missing
     - _Requirements: 3.3_
+    - The API refuses to start, and names each problem, unless `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET` (32 bytes or more) and `WEB_ORIGIN` are set correctly. A test runs a full session and checks the log output.
   - [ ] 7.4 Test with 3–4 real documents (long PDF with tables, DOCX, replaced version) and tune the similarity threshold
+    - Waits for the 7.1 decision, because a long PDF with tables is likely to have more than 100 chunks. Threshold tuning needs the user's documents and questions, and uses only embedding calls.
   - [ ] 7.5 Run the full test suite and a manual checklist on the deployed site with two separate accounts
   - Demo: full flow on the deployed URL with a fresh account
 

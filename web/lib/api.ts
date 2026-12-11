@@ -1,4 +1,4 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+export const API_URL = process.env.NEXT_PUBLIC_API_URL;
 const TOKEN_KEY = 'token';
 
 // Wrong credentials also return 401. On these routes the 401 belongs to the login form, not to a session.

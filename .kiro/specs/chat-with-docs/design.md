@@ -119,6 +119,8 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Gemini calls.** Each call has a 30-second timeout (`GEMINI_TIMEOUT_MS`). Per-minute 429s and 503s are retried on the same model. A daily quota is never retried, because it cannot clear before the reset. Answers get two attempts per model and summaries one. A quota, overload or timeout on the answer model moves to the fallback model. Other errors, such as a 400, do not. Every attempt is logged with the model, the kind of failure and Google's message.
 
+**Cold start.** On load, the web app calls `/health`. If the reply takes more than 3 seconds, the page shows "Waking up the server" until the reply comes. A failed or non-OK reply shows a message to refresh the page. Other slow calls, such as a chat answer, do not show that message.
+
 **Deployment.** Monorepo. Render builds from root dir `api` (`npm ci && npm run build`, `npm start`, health check `/health`). Vercel builds from root dir `web`. Both redeploy on push to `main`. `app.set('trust proxy', 1)` so rate limits see real client IPs behind Render's proxy.
 
 **Follow-ups.** The client sends the last 6 messages. The search query is the previous user question plus the current one. History is also passed to the LLM for context.
@@ -135,7 +137,8 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 ## Environment variables
 
-- api: `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET`, `WEB_ORIGIN`, `PORT`. Tests also need `DATABASE_URL_TEST`.
+- api, required: `DATABASE_URL` (a postgres:// URL), `GEMINI_API_KEY`, `JWT_SECRET` (at least 32 bytes), `WEB_ORIGIN` (the web address only: scheme and host, no path or trailing slash). The API refuses to start, and names each problem, when one is missing or malformed. The rules live in `src/lib/env.ts`.
+- api, optional: `PORT` (default 4000), `GEMINI_ANSWER_MODEL`, `GEMINI_FALLBACK_MODEL`, `GEMINI_TIMEOUT_MS`. Tests also need `DATABASE_URL_TEST`.
 - web: `NEXT_PUBLIC_API_URL`
 
 ## Error handling
@@ -151,7 +154,6 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 | Gemini per-minute 429 after retries | 503 "AI is rate limited. Try again shortly." |
 | Gemini 503 (model overloaded) after retries | 503 "The AI service is busy. Try again shortly." |
 | No Gemini reply within the timeout | 503 "The AI service took too long to reply. Try again shortly." |
-| AI not configured (no key) | 503 "The AI service is not configured on this server." |
 | Not owner | 404 |
 | Unexpected | 500 generic message, no document content in logs |
 

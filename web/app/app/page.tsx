@@ -2,6 +2,7 @@
 
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Chat, type ChatHandle } from '@/components/chat';
+import { ServerWarmup } from '@/components/server-warmup';
 import { apiFetch, clearToken, getToken, goToLogin } from '@/lib/api';
 
 interface Doc {
@@ -208,7 +209,8 @@ export default function AppPage() {
           </ul>
         </aside>
 
-        <main className="flex flex-1 flex-col p-6">
+        <main className="flex flex-1 flex-col gap-4 p-6">
+          <ServerWarmup />
           <Chat ref={chatRef} documentCount={docs === null ? null : docs.length} />
         </main>
       </div>
