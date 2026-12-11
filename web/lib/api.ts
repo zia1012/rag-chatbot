@@ -32,14 +32,17 @@ export async function apiFetch(
 
   const token = getToken();
   const headers: Record<string, string> = {};
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_URL}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-  });
+  let body: BodyInit | undefined;
+  if (options.body instanceof FormData) {
+    body = options.body; // The browser sets the multipart Content-Type, including the boundary.
+  } else if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(options.body);
+  }
+
+  const res = await fetch(`${API_URL}${path}`, { method: options.method ?? 'GET', headers, body });
 
   if (res.status === 401 && !LOGIN_ROUTES.includes(path)) {
     clearToken();
