@@ -83,7 +83,7 @@ Commit and push after each task (or more often) so the history shows how the pro
     - _Requirements: 3.3_
     - The API refuses to start, and names each problem, unless `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET` (32 bytes or more) and `WEB_ORIGIN` are set correctly. A test runs a full session and checks the log output.
   - [ ] 7.4 Test with 3–4 real documents (long PDF with tables, DOCX, replaced version) and tune the similarity threshold
-    - Waits for the 7.1 decision, because a long PDF with tables is likely to have more than 100 chunks. Threshold tuning needs the user's documents and questions, and uses only embedding calls.
+    - Needs the user's documents and questions. Threshold tuning uses only embedding calls. Check the embedding token limit (30,000 tokens a minute) with the table-heavy PDF, because a single request above that limit may never succeed.
   - [ ] 7.5 Run the full test suite and a manual checklist on the deployed site with two separate accounts
   - Demo: full flow on the deployed URL with a fresh account
 
