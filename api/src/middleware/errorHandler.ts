@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { AppError } from '../lib/errors.js';
 
 interface HttpError {
   status?: number;
@@ -6,13 +7,19 @@ interface HttpError {
   name?: string;
 }
 
-// Last middleware in the chain. Sends generic JSON errors. Logs only an error code or name,
+// Last middleware in the chain. AppError messages are written for users, so they are sent as they are.
+// Other 4xx errors (such as malformed JSON) get a generic message. Anything else logs only an error code or name,
 // so request bodies, emails and document text never reach the logs.
-export function errorHandler(err: HttpError, _req: Request, res: Response, _next: NextFunction): void {
-  if (err.status !== undefined && err.status >= 400 && err.status < 500) {
-    res.status(err.status).json({ error: 'Invalid request' });
+export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+  if (err instanceof AppError) {
+    res.status(err.status).json({ error: err.message });
     return;
   }
-  console.error('Request failed:', err.code ?? err.name ?? 'unknown error');
+  const httpError = (err ?? {}) as HttpError;
+  if (httpError.status !== undefined && httpError.status >= 400 && httpError.status < 500) {
+    res.status(httpError.status).json({ error: 'Invalid request' });
+    return;
+  }
+  console.error('Request failed:', httpError.code ?? httpError.name ?? 'unknown error');
   res.status(500).json({ error: 'Something went wrong' });
 }
