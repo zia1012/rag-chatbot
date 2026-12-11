@@ -93,7 +93,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 | POST | /auth/login | no | `{ email, password }` → `{ token }` |
 | GET | /auth/me | yes | `{ id, email }` |
 | GET | /documents | yes | `[{ id, name, fileType, version, summary, suggestedQuestions, createdAt }]` |
-| POST | /documents | yes | multipart `file` → document, plus `replaced: boolean` |
+| POST | /documents | yes | multipart `file` → document, plus `replaced` and `previousVersion` |
 | DELETE | /documents/:id | yes | 204, or 404 if not owned |
 | POST | /chat | yes | `{ message, history: [{ role, content }] }` → `{ answer, sources: [{ n, docName, version, page, snippet }] }` |
 
@@ -103,7 +103,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 **Upload pipeline.** multer (memory, 10 MB) → parse by type → chunk → embed in batches → summary call → transaction.
 
-**Versioning.** Parse and embed first. Then in one transaction: delete any existing document with the same `(user_id, name)` (chunks cascade), insert the new document with `version = old + 1`, insert chunks. If anything fails before the transaction, the old version is untouched.
+**Versioning.** Parse and embed first. Then in one transaction: delete any existing document with the same `(user_id, name)` (chunks cascade), insert the new document with `version = old + 1`, insert chunks. If anything fails before the transaction, the old version is untouched. Uploads of the same name by the same user first take a transaction-scoped advisory lock, so concurrent uploads queue up instead of colliding on the unique name.
 
 **Delete.** `DELETE FROM documents WHERE id = $1 AND user_id = $2`. Cascade removes chunks. No files to clean up.
 
@@ -143,7 +143,6 @@ Routes throw `AppError(status, message)`, and the message is written for the use
 | Unsupported extension, or the MIME type or content disagrees with it | 415 |
 | File over 10 MB, or more than 1000 chunks | 413 |
 | No extractable text, or the file cannot be read | 422 |
-| Name already used (until Task 4 adds replacement) | 409 |
 | Gemini 429 after retries, or AI not configured | 503 "AI is rate limited. Try again shortly." |
 | Not owner | 404 |
 | Unexpected | 500 generic message, no document content in logs |

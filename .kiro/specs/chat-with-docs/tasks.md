@@ -40,15 +40,15 @@ Commit and push after each task (or more often) so the history shows how the pro
   - Demo: upload a PDF and a DOCX, and both appear in the list (live check needs GEMINI_API_KEY)
 
 - [ ] 4. Replace on re-upload, delete, and isolation
-  - [ ] 4.1 Replace transaction on same-name upload, bump version, return `replaced: true`
+  - [x] 4.1 Replace transaction on same-name upload, bump version, return `replaced: true`
     - _Requirements: 4.1, 4.2, 4.3, 4.4_
-  - [ ] 4.2 `DELETE /documents/:id` scoped to owner, cascade removes chunks
+  - [x] 4.2 `DELETE /documents/:id` scoped to owner, cascade removes chunks
     - _Requirements: 5.1, 3.2_
-  - [ ] 4.3 Tests: user B can't list or delete user A's docs (404); only the new version's chunks exist after re-upload; a failed re-upload (embed throws) leaves the old version intact; chunk count 0 after delete
+  - [x] 4.3 Tests: user B can't list or delete user A's docs (404); only the new version's chunks exist after re-upload; a failed re-upload (embed throws) leaves the old version intact; chunk count 0 after delete
     - _Requirements: 3.2, 4.3, 4.4, 5.1_
-  - [ ] 4.4 Web: delete button with confirmation, "Replaced v1 → v2" message
+  - [x] 4.4 Web: delete button with confirmation, "Replaced v1 → v2" message
     - _Requirements: 5.3_
-  - Demo: upload, re-upload a changed file, delete it, show it's gone
+  - Demo: upload, re-upload a changed file, delete it, show it's gone (delete checked in the browser; the upload steps need GEMINI_API_KEY)
 
 - [ ] 5. Hybrid search and chat answers with citations
   - [ ] 5.1 `lib/search.ts`: vector top 20 + full-text top 20 (both filtered by user), RRF merge (k=60), top 6
