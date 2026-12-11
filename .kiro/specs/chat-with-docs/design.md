@@ -37,6 +37,8 @@ flowchart LR
 │   └── test/             vitest + supertest, fixtures/
 ├── web/                  Next.js (App Router) + Tailwind
 │   └── app/              login/, app/ (docs sidebar + chat)
+├── docker-compose.yml    local Postgres 17 + pgvector on port 5433
+├── docker/initdb/        creates the chatbot_test database
 ├── .kiro/specs/          this spec
 ├── CLAUDE.md             AI rules for the project
 └── README.md
@@ -129,7 +131,7 @@ CREATE INDEX IF NOT EXISTS chunks_user_idx ON chunks (user_id);
 
 ## Environment variables
 
-- api: `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET`, `WEB_ORIGIN`, `PORT`
+- api: `DATABASE_URL`, `GEMINI_API_KEY`, `JWT_SECRET`, `WEB_ORIGIN`, `PORT`. Tests also need `DATABASE_URL_TEST`.
 - web: `NEXT_PUBLIC_API_URL`
 
 ## Error handling
